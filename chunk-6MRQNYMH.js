@@ -4,12 +4,12 @@ import {
   htmlCompletionSource,
   htmlCompletionSourceWith,
   htmlLanguage
-} from "./chunk-VZPZBF7M.js";
-import "./chunk-SNFIUQWE.js";
-import "./chunk-75PGF7BR.js";
-import "./chunk-WZCG6PDI.js";
-import "./chunk-DKD5AORT.js";
-import "./chunk-CLU7NBVW.js";
+} from "./chunk-VR34EZDX.js";
+import "./chunk-6KRQ3NX6.js";
+import "./chunk-B5J5EZGB.js";
+import "./chunk-C4SMQ6EC.js";
+import "./chunk-JFY7WIJ3.js";
+import "./chunk-ZL44EIS7.js";
 import "./chunk-W4XONAYD.js";
 export {
   autoCloseTags,

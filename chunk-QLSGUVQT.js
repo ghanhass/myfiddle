@@ -2,7 +2,7 @@ import {
   ContextTracker,
   ExternalTokenizer,
   LRParser
-} from "./chunk-DKD5AORT.js";
+} from "./chunk-JFY7WIJ3.js";
 import {
   EditorSelection,
   EditorView,
@@ -14,7 +14,7 @@ import {
   styleTags,
   syntaxTree,
   tags
-} from "./chunk-CLU7NBVW.js";
+} from "./chunk-ZL44EIS7.js";
 import "./chunk-W4XONAYD.js";
 
 // node_modules/@lezer/xml/dist/index.js

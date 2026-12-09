@@ -2,7 +2,7 @@ import {
   ExternalTokenizer,
   LRParser,
   LocalTokenGroup
-} from "./chunk-DKD5AORT.js";
+} from "./chunk-JFY7WIJ3.js";
 import {
   IterMode,
   LRLanguage,
@@ -15,7 +15,7 @@ import {
   styleTags,
   syntaxTree,
   tags
-} from "./chunk-CLU7NBVW.js";
+} from "./chunk-ZL44EIS7.js";
 
 // node_modules/@lezer/css/dist/index.js
 var descendantOp = 148;

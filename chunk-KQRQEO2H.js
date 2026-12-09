@@ -1,6 +1,6 @@
 import {
   LRParser
-} from "./chunk-DKD5AORT.js";
+} from "./chunk-JFY7WIJ3.js";
 import {
   LRLanguage,
   LanguageSupport,
@@ -10,7 +10,7 @@ import {
   indentNodeProp,
   styleTags,
   tags
-} from "./chunk-CLU7NBVW.js";
+} from "./chunk-ZL44EIS7.js";
 import "./chunk-W4XONAYD.js";
 
 // node_modules/@codemirror/lang-wast/dist/index.js

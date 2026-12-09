@@ -2,13 +2,13 @@ import {
   completeFromList,
   ifNotIn,
   snippetCompletion
-} from "./chunk-WZCG6PDI.js";
+} from "./chunk-C4SMQ6EC.js";
 import {
   ContextTracker,
   ExternalTokenizer,
   LRParser,
   LocalTokenGroup
-} from "./chunk-DKD5AORT.js";
+} from "./chunk-JFY7WIJ3.js";
 import {
   IterMode,
   LRLanguage,
@@ -23,7 +23,7 @@ import {
   styleTags,
   syntaxTree,
   tags
-} from "./chunk-CLU7NBVW.js";
+} from "./chunk-ZL44EIS7.js";
 import "./chunk-W4XONAYD.js";
 
 // node_modules/@lezer/go/dist/index.js

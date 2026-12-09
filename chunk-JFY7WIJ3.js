@@ -6,7 +6,7 @@ import {
   NodeType,
   Parser,
   Tree
-} from "./chunk-CLU7NBVW.js";
+} from "./chunk-ZL44EIS7.js";
 
 // node_modules/@lezer/lr/dist/index.js
 var Stack = class _Stack {
@@ -216,7 +216,7 @@ var Stack = class _Stack {
       /* size == -1 means this is a reused value */
     );
     if (this.curContext)
-      this.updateContext(this.curContext.tracker.reuse(this.curContext.context, value, this, this.p.stream.reset(this.pos - value.length)));
+      this.updateContext(this.curContext.tracker.reuse(this.curContext.context, value, this, this.p.stream, this.pos - value.length));
   }
   // Split the stack. Due to the buffer sharing and the fact
   // that `this.stack` tends to stay quite shallow, this isn't very
@@ -436,11 +436,11 @@ var Stack = class _Stack {
   }
   shiftContext(term, start) {
     if (this.curContext)
-      this.updateContext(this.curContext.tracker.shift(this.curContext.context, term, this, this.p.stream.reset(start)));
+      this.updateContext(this.curContext.tracker.shift(this.curContext.context, term, this, this.p.stream, start));
   }
   reduceContext(term, start) {
     if (this.curContext)
-      this.updateContext(this.curContext.tracker.reduce(this.curContext.context, term, this, this.p.stream.reset(start)));
+      this.updateContext(this.curContext.tracker.reduce(this.curContext.context, term, this, this.p.stream, start));
   }
   /**
   @internal
@@ -1451,15 +1451,22 @@ var Dialect = class {
   }
 };
 var id = (x) => x;
+function wrapContextOp(op) {
+  if (!op)
+    return id;
+  if (op.length < 3)
+    return op;
+  return (context, arg, stack, input, pos) => op(context, arg, stack, input.reset(pos));
+}
 var ContextTracker = class {
   /**
   Define a context tracker.
   */
   constructor(spec) {
     this.start = spec.start;
-    this.shift = spec.shift || id;
-    this.reduce = spec.reduce || id;
-    this.reuse = spec.reuse || id;
+    this.shift = wrapContextOp(spec.shift);
+    this.reduce = wrapContextOp(spec.reduce);
+    this.reuse = wrapContextOp(spec.reuse);
     this.hash = spec.hash || (() => 0);
     this.strict = spec.strict !== false;
   }

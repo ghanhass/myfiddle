@@ -1,11 +1,11 @@
 import {
   defineCSSCompletionSource
-} from "./chunk-SNFIUQWE.js";
+} from "./chunk-6KRQ3NX6.js";
 import {
   ContextTracker,
   ExternalTokenizer,
   LRParser
-} from "./chunk-DKD5AORT.js";
+} from "./chunk-JFY7WIJ3.js";
 import {
   LRLanguage,
   LanguageSupport,
@@ -15,7 +15,7 @@ import {
   indentNodeProp,
   styleTags,
   tags
-} from "./chunk-CLU7NBVW.js";
+} from "./chunk-ZL44EIS7.js";
 import "./chunk-W4XONAYD.js";
 
 // node_modules/@lezer/sass/dist/index.js

@@ -4228,6 +4228,20 @@ function flattenRect(rect, toLeft) {
   let x = toLeft ? left : right;
   return { left: x, right: x, top: rect.top, bottom: rect.bottom };
 }
+function clipMargins(rect, margins) {
+  let { left, right, top: top2, bottom } = rect;
+  for (let margin of margins) {
+    if (margin.left != null)
+      left = Math.max(left, margin.left);
+    if (margin.right != null)
+      right = Math.min(right, margin.right);
+    if (margin.top != null)
+      top2 = Math.max(top2, margin.top);
+    if (margin.bottom != null)
+      bottom = Math.min(bottom, margin.bottom);
+  }
+  return { left, right, top: top2, bottom };
+}
 function windowRect(win) {
   let vp = win.visualViewport;
   if (vp)
@@ -4253,7 +4267,7 @@ function getScale(elt, rect) {
     scaleY = 1;
   return { scaleX, scaleY };
 }
-function scrollRectIntoView(dom, rect, side, x, y, xMargin, yMargin, ltr) {
+function scrollRectIntoView(dom, rect, margins, side, x, y, xMargin, yMargin, ltr) {
   let doc2 = dom.ownerDocument, win = doc2.defaultView || window;
   for (let cur = dom, stop = false; cur && !stop; ) {
     if (isElt(cur)) {
@@ -4273,46 +4287,47 @@ function scrollRectIntoView(dom, rect, side, x, y, xMargin, yMargin, ltr) {
           cur = cur.assignedSlot || cur.parentNode;
           continue;
         }
-        let rect2 = cur.getBoundingClientRect();
-        ({ scaleX, scaleY } = getScale(cur, rect2));
+        let eltRect = cur.getBoundingClientRect();
+        ({ scaleX, scaleY } = getScale(cur, eltRect));
         bounding = {
-          left: rect2.left,
-          right: rect2.left + cur.clientWidth * scaleX,
-          top: rect2.top,
-          bottom: rect2.top + cur.clientHeight * scaleY
+          left: eltRect.left,
+          right: eltRect.left + cur.clientWidth * scaleX,
+          top: eltRect.top,
+          bottom: eltRect.top + cur.clientHeight * scaleY
         };
       }
+      let clip2 = clipMargins(bounding, margins);
       let moveX = 0, moveY = 0;
       if (!yScroll) ;
       else if (y == "nearest") {
-        if (rect.top < bounding.top + yMargin) {
-          moveY = rect.top - (bounding.top + yMargin);
-          if (side > 0 && rect.bottom > bounding.bottom + moveY)
-            moveY = rect.bottom - bounding.bottom + yMargin;
-        } else if (rect.bottom > bounding.bottom - yMargin) {
-          moveY = rect.bottom - bounding.bottom + yMargin;
-          if (side < 0 && rect.top - moveY < bounding.top)
-            moveY = rect.top - (bounding.top + yMargin);
+        if (rect.top < clip2.top + yMargin) {
+          moveY = rect.top - (clip2.top + yMargin);
+          if (side > 0 && rect.bottom > clip2.bottom + moveY)
+            moveY = rect.bottom - clip2.bottom + yMargin;
+        } else if (rect.bottom > clip2.bottom - yMargin) {
+          moveY = rect.bottom - clip2.bottom + yMargin;
+          if (side < 0 && rect.top - moveY < clip2.top)
+            moveY = rect.top - (clip2.top + yMargin);
         }
       } else {
-        let rectHeight = rect.bottom - rect.top, boundingHeight = bounding.bottom - bounding.top;
+        let rectHeight = rect.bottom - rect.top, boundingHeight = clip2.bottom - clip2.top;
         let targetTop = y == "center" && rectHeight <= boundingHeight ? rect.top + rectHeight / 2 - boundingHeight / 2 : y == "start" || y == "center" && side < 0 ? rect.top - yMargin : rect.bottom - boundingHeight + yMargin;
-        moveY = targetTop - bounding.top;
+        moveY = targetTop - clip2.top;
       }
       if (!xScroll) ;
       else if (x == "nearest") {
-        if (rect.left < bounding.left + xMargin) {
-          moveX = rect.left - (bounding.left + xMargin);
-          if (side > 0 && rect.right > bounding.right + moveX)
-            moveX = rect.right - bounding.right + xMargin;
-        } else if (rect.right > bounding.right - xMargin) {
-          moveX = rect.right - bounding.right + xMargin;
-          if (side < 0 && rect.left < bounding.left + moveX)
-            moveX = rect.left - (bounding.left + xMargin);
+        if (rect.left < clip2.left + xMargin) {
+          moveX = rect.left - (clip2.left + xMargin);
+          if (side > 0 && rect.right > clip2.right + moveX)
+            moveX = rect.right - clip2.right + xMargin;
+        } else if (rect.right > clip2.right - xMargin) {
+          moveX = rect.right - clip2.right + xMargin;
+          if (side < 0 && rect.left < clip2.left + moveX)
+            moveX = rect.left - (clip2.left + xMargin);
         }
       } else {
-        let targetLeft = x == "center" ? rect.left + (rect.right - rect.left) / 2 - (bounding.right - bounding.left) / 2 : x == "start" == ltr ? rect.left - xMargin : rect.right - (bounding.right - bounding.left) + xMargin;
-        moveX = targetLeft - bounding.left;
+        let targetLeft = x == "center" ? rect.left + (rect.right - rect.left) / 2 - (clip2.right - clip2.left) / 2 : x == "start" == ltr ? rect.left - xMargin : rect.right - (clip2.right - clip2.left) + xMargin;
+        moveX = targetLeft - clip2.left;
       }
       if (moveX || moveY) {
         if (top2) {
@@ -4350,6 +4365,7 @@ function scrollRectIntoView(dom, rect, side, x, y, xMargin, yMargin, ltr) {
           top: Math.max(rect.top, bounding.top),
           bottom: Math.min(rect.bottom, bounding.bottom)
         };
+      margins = margins.filter((m) => !cur.contains(m.elt));
       cur = cur.assignedSlot || cur.parentNode;
     } else if (cur.nodeType == 11) {
       cur = cur.host;
@@ -5105,7 +5121,7 @@ function resolveIsolates(text, isolates) {
       for (let pos = i2.from, j = 0; pos < i2.to; j++) {
         let nextInner = j < i2.inner.length ? i2.inner[j] : null;
         let dir = autoDirection(text, pos, nextInner ? nextInner.from : i2.to);
-        if (dir) {
+        if (dir != null) {
           i2.direction = dir;
           break;
         }
@@ -5121,22 +5137,39 @@ function resolveIsolates(text, isolates) {
   return isolates;
 }
 var scrollMargins = /* @__PURE__ */ Facet.define();
-function getScrollMargins(view) {
-  let left = 0, right = 0, top2 = 0, bottom = 0;
-  for (let source of view.state.facet(scrollMargins)) {
-    let m = source(view);
+var coveredMargins = /* @__PURE__ */ Facet.define();
+function getCoveredMargins(view) {
+  let margins = [];
+  for (let f of view.state.facet(coveredMargins)) {
+    let m = f(view);
+    if (m)
+      margins.push(m);
+  }
+  for (let f of view.state.facet(scrollMargins)) {
+    let m = f(view);
     if (m) {
+      let { win } = view;
+      let left = 0, right = win.innerWidth, top2 = 0, bottom = win.innerHeight;
+      if (view.viewState.scrollParent) {
+        let rect = view.viewState.scrollParent.getBoundingClientRect();
+        left = Math.max(rect.left, left);
+        right = Math.min(rect.right, right);
+        top2 = Math.max(rect.top, top2);
+        bottom = Math.min(rect.bottom, bottom);
+      }
+      let margin = { elt: view.dom };
       if (m.left != null)
-        left = Math.max(left, m.left);
+        margin.left = left + m.left;
       if (m.right != null)
-        right = Math.max(right, m.right);
+        margin.right = right - m.right;
       if (m.top != null)
-        top2 = Math.max(top2, m.top);
+        margin.top = top2 + m.top;
       if (m.bottom != null)
-        bottom = Math.max(bottom, m.bottom);
+        margin.bottom = bottom - m.bottom;
+      margins.push(margin);
     }
   }
-  return { left, right, top: top2, bottom };
+  return margins;
 }
 var styleModule = /* @__PURE__ */ Facet.define();
 var ChangedRange = class _ChangedRange {
@@ -6112,6 +6145,7 @@ var TileCache = class {
     this.buckets = buckets.map(() => []);
     this.index = buckets.map(() => 0);
     this.reused = /* @__PURE__ */ new Map();
+    this.dir = 1;
   }
   // Put a tile in the cache.
   add(tile) {
@@ -6127,7 +6161,8 @@ var TileCache = class {
   find(cls, test, type = 2) {
     let i2 = cls.bucket;
     let bucket = this.buckets[i2], off = this.index[i2];
-    for (let j = 0; j < bucket.length; j++) {
+    let [start, end, step] = this.dir > 0 ? [0, bucket.length, 1] : [bucket.length - 1, -1, -1];
+    for (let j = start; j != end; j += step) {
       let index = (j + off) % bucket.length, tile = bucket[index];
       if ((!test || test(tile)) && !this.reused.has(tile)) {
         bucket.splice(index, 1);
@@ -6227,7 +6262,9 @@ var TileUpdate = class {
       let skipA = next ? next.fromA : this.old.root.length;
       if (skipA > posA) {
         let len = skipA - posA;
+        this.cache.dir = -1;
         this.preserve(len, !i2, !next);
+        this.cache.dir = 1;
         posA = skipA;
         posB += len;
       }
@@ -6564,7 +6601,7 @@ var DocView = class {
   // Used by update and the constructor do perform the actual DOM
   // update
   updateInner(changes, composition) {
-    this.view.viewState.mustMeasureContent = true;
+    this.view.viewState.setMustMeasure();
     let { observer } = this.view;
     observer.ignore(() => {
       if (composition || changes.length) {
@@ -6605,16 +6642,21 @@ var DocView = class {
   }
   // Sync the DOM selection to this.state.selection
   updateSelection(mustRead = false, fromPointer = false) {
-    if (mustRead || !this.view.observer.selectionRange.focusNode)
-      this.view.observer.readSelectionRange();
+    let { view } = this;
+    if (mustRead || !view.observer.selectionRange.focusNode)
+      view.observer.readSelectionRange();
     let { dom } = this.tile;
-    let activeElt = this.view.root.activeElement, focused = activeElt == dom;
-    let selectionNotFocus = !focused && !(this.view.state.facet(editable) || dom.tabIndex > -1) && hasSelection(dom, this.view.observer.selectionRange) && !(activeElt && dom.contains(activeElt));
+    let activeElt = view.root.activeElement, focused = activeElt == dom;
+    let selectionNotFocus = !focused && !(view.state.facet(editable) || dom.tabIndex > -1) && hasSelection(dom, view.observer.selectionRange) && !(activeElt && dom.contains(activeElt));
     if (!(focused || fromPointer || selectionNotFocus))
       return;
+    if (view.inputState.androidSelection > -1) {
+      view.inputState.androidSelectionNeedsFlush = true;
+      return;
+    }
     let force = this.forceSelection;
     this.forceSelection = false;
-    let main = this.view.state.selection.main, anchor, head;
+    let main = view.state.selection.main, anchor, head;
     if (main.empty) {
       head = anchor = this.inlineDOMNearPos(main.anchor, main.assoc || 1);
     } else {
@@ -6623,18 +6665,18 @@ var DocView = class {
     }
     if (browser.gecko && main.empty && !this.hasComposition && betweenUneditable(anchor)) {
       let dummy = document.createTextNode("");
-      this.view.observer.ignore(() => anchor.node.insertBefore(dummy, anchor.node.childNodes[anchor.offset] || null));
+      view.observer.ignore(() => anchor.node.insertBefore(dummy, anchor.node.childNodes[anchor.offset] || null));
       anchor = head = new DOMPos(dummy, 0);
       force = true;
     }
-    let domSel = this.view.observer.selectionRange;
+    let domSel = view.observer.selectionRange;
     if (force || !domSel.focusNode || (!isEquivalentPosition(anchor.node, anchor.offset, domSel.anchorNode, domSel.anchorOffset) || !isEquivalentPosition(head.node, head.offset, domSel.focusNode, domSel.focusOffset)) && !this.suppressWidgetCursorChange(domSel, main)) {
-      this.view.observer.ignore(() => {
+      view.observer.ignore(() => {
         if (browser.android && browser.chrome && dom.contains(domSel.focusNode) && inUneditable(domSel.focusNode, dom)) {
           dom.blur();
           dom.focus({ preventScroll: true });
         }
-        let rawSel = getSelection(this.view.root);
+        let rawSel = getSelection(view.root);
         if (!rawSel) ;
         else if (main.empty) {
           if (browser.gecko) {
@@ -6663,13 +6705,13 @@ var DocView = class {
           rawSel.removeAllRanges();
           rawSel.addRange(range);
         }
-        if (selectionNotFocus && this.view.root.activeElement == dom) {
+        if (selectionNotFocus && view.root.activeElement == dom) {
           dom.blur();
           if (activeElt)
             activeElt.focus();
         }
       });
-      this.view.observer.setSelectionRange(anchor, head);
+      view.observer.setSelectionRange(anchor, head);
     }
     this.impreciseAnchor = anchor.precise ? null : new DOMPos(domSel.anchorNode, domSel.anchorOffset);
     this.impreciseHead = head.precise ? null : new DOMPos(domSel.focusNode, domSel.focusOffset);
@@ -6836,6 +6878,9 @@ var DocView = class {
     }
     return scan(tile, offset);
   }
+  // Returns an array of line heights in the given range, possibly
+  // prefixed by a negative number indicating the extra space above
+  // the line.
   measureVisibleLineHeights(viewport) {
     let result = [], { from, to } = viewport;
     let contentWidth = this.view.contentDOM.clientWidth;
@@ -6995,15 +7040,8 @@ var DocView = class {
         right: Math.max(rect.right, other.right),
         bottom: Math.max(rect.bottom, other.bottom)
       };
-    let margins = getScrollMargins(this.view);
-    let targetRect = {
-      left: rect.left - margins.left,
-      top: rect.top - margins.top,
-      right: rect.right + margins.right,
-      bottom: rect.bottom + margins.bottom
-    };
     let { offsetWidth, offsetHeight } = this.view.scrollDOM;
-    scrollRectIntoView(this.view.scrollDOM, targetRect, range.head < range.anchor ? -1 : 1, target.x, target.y, Math.max(Math.min(target.xMargin, offsetWidth), -offsetWidth), Math.max(Math.min(target.yMargin, offsetHeight), -offsetHeight), this.view.textDirection == Direction.LTR);
+    scrollRectIntoView(this.view.scrollDOM, rect, getCoveredMargins(this.view), range.head < range.anchor ? -1 : 1, target.x, target.y, Math.max(Math.min(target.xMargin, offsetWidth), -offsetWidth), Math.max(Math.min(target.yMargin, offsetHeight), -offsetHeight), this.view.textDirection == Direction.LTR);
     if (window.visualViewport && window.innerHeight - window.visualViewport.height > 1 && (rect.top > window.visualViewport.offsetTop + window.visualViewport.height || rect.bottom < window.visualViewport.offsetTop)) {
       let line = this.view.docView.lineAt(range.head, 1);
       if (line) {
@@ -7532,36 +7570,70 @@ var LineBreakPlaceholder = "\uFFFF";
 var DOMReader = class {
   constructor(points, view) {
     this.points = points;
-    this.view = view;
     this.text = "";
+    this.afterBreak = true;
     this.lineSeparator = view.state.facet(EditorState.lineSeparator);
   }
   append(text) {
     this.text += text;
+    if (text.length)
+      this.afterBreak = false;
   }
   lineBreak() {
     this.text += LineBreakPlaceholder;
+    this.afterBreak = true;
   }
-  readRange(start, end) {
-    if (!start)
-      return this;
-    let parent = start.parentNode;
-    for (let cur = start; ; ) {
-      this.findPointBefore(parent, cur);
-      let oldLen = this.text.length;
-      this.readNode(cur);
-      let tile = Tile.get(cur), next = cur.nextSibling;
-      if (next == end) {
-        if ((tile === null || tile === void 0 ? void 0 : tile.breakAfter) && !next && parent != this.view.contentDOM)
-          this.lineBreak();
-        break;
+  readRange(start, after, end) {
+    for (let cur = start; cur; ) {
+      if (after) {
+        let next = cur.nextSibling;
+        if (!next) {
+          cur = cur.parentNode;
+          let tile = Tile.get(cur);
+          if (tile && !tile.parent)
+            break;
+          this.findPointAtEnd(cur);
+          if (tile ? tile.breakAfter : isBlockElement(cur) && !isEmptyToEnd(cur, end)) {
+            this.lineBreak();
+          }
+        } else if (next == end) {
+          break;
+        } else {
+          cur = next;
+          after = false;
+        }
+      } else {
+        this.findPointBefore(cur);
+        let tile = Tile.get(cur), fromTile = tile && tile.overrideDOMText;
+        if (fromTile != null) {
+          this.findPointInside(cur, fromTile.length);
+          for (let i2 = fromTile.iter(); !i2.next().done; ) {
+            if (i2.lineBreak)
+              this.lineBreak();
+            else
+              this.append(i2.value);
+          }
+        } else if (isText(cur)) {
+          this.readTextNode(cur);
+        } else if (cur.nodeName == "BR") {
+          if (cur.nextSibling)
+            this.lineBreak();
+        } else if (isElt(cur)) {
+          if ((tile ? tile.isBlock() : isBlockElement(cur)) && !this.afterBreak)
+            this.lineBreak();
+          let child = cur.firstChild;
+          if (child) {
+            if (child == end)
+              break;
+            cur = child;
+            continue;
+          } else if (tile ? tile.breakAfter : isBlockElement(cur) && !isEmptyToEnd(cur, end)) {
+            this.lineBreak();
+          }
+        }
+        after = true;
       }
-      let nextTile = Tile.get(next);
-      if ((tile && nextTile ? tile.breakAfter : (tile ? tile.breakAfter : isBlockElement(cur)) || isBlockElement(next) && (cur.nodeName != "BR" || (tile === null || tile === void 0 ? void 0 : tile.isWidget())) && this.text.length > oldLen) && !isEmptyToEnd(next, end))
-        this.lineBreak();
-      cur = next;
     }
-    this.findPointBefore(parent, end);
     return this;
   }
   readTextNode(node) {
@@ -7590,29 +7662,15 @@ var DOMReader = class {
       off = nextBreak + breakSize;
     }
   }
-  readNode(node) {
-    let tile = Tile.get(node);
-    let fromView = tile && tile.overrideDOMText;
-    if (fromView != null) {
-      this.findPointInside(node, fromView.length);
-      for (let i2 = fromView.iter(); !i2.next().done; ) {
-        if (i2.lineBreak)
-          this.lineBreak();
-        else
-          this.append(i2.value);
-      }
-    } else if (isText(node)) {
-      this.readTextNode(node);
-    } else if (node.nodeName == "BR") {
-      if (node.nextSibling)
-        this.lineBreak();
-    } else if (isElt(node)) {
-      this.readRange(node.firstChild, null);
-    }
-  }
-  findPointBefore(node, next) {
+  findPointBefore(node) {
+    let parent = node.parentNode;
     for (let point of this.points)
-      if (point.node == node && node.childNodes[point.offset] == next)
+      if (point.node == parent && parent.childNodes[point.offset] == node)
+        point.pos = this.text.length;
+  }
+  findPointAtEnd(node) {
+    for (let point of this.points)
+      if (point.node == node && point.offset == node.childNodes.length)
         point.pos = this.text.length;
   }
   findPointInside(node, length) {
@@ -7633,14 +7691,12 @@ function isAtEnd(parent, node, offset) {
 }
 function isEmptyToEnd(node, end) {
   let widgets;
-  for (; ; node = node.nextSibling) {
-    if (node == end || !node)
-      break;
-    let view = Tile.get(node);
-    if (!(view === null || view === void 0 ? void 0 : view.isWidget()))
+  for (let cur = node.nextSibling; cur && node != end; cur = cur.nextSibling) {
+    let tile = Tile.get(node);
+    if (!(tile === null || tile === void 0 ? void 0 : tile.isWidget()))
       return false;
-    if (view)
-      (widgets || (widgets = [])).push(view);
+    if (tile)
+      (widgets || (widgets = [])).push(tile);
   }
   if (widgets)
     for (let w of widgets) {
@@ -7666,10 +7722,13 @@ var DOMChange = class {
     let { impreciseHead: iHead, impreciseAnchor: iAnchor } = view.docView, curSel = view.state.selection;
     if (view.state.readOnly && start > -1) {
       this.newSel = null;
-    } else if (start > -1 && (this.bounds = domBoundsAround(view.docView.tile, start, end, 0))) {
+    } else if (start > -1 && (this.bounds = domBoundsFor(view.docView.tile, start, end))) {
       let selPoints = iHead || iAnchor ? [] : selectionPoints(view);
       let reader = new DOMReader(selPoints, view);
-      reader.readRange(this.bounds.startDOM, this.bounds.endDOM);
+      if (this.bounds.startDOM)
+        reader.readRange(this.bounds.startDOM, true, this.bounds.endDOM);
+      else if (view.contentDOM.firstChild)
+        reader.readRange(view.contentDOM.firstChild, false, this.bounds.endDOM);
       this.text = reader.text;
       this.newSel = selectionFromPoints(selPoints, this.bounds.from);
     } else {
@@ -7698,36 +7757,29 @@ var DOMChange = class {
     }
   }
 };
-function domBoundsAround(tile, from, to, offset) {
-  if (tile.isComposite()) {
-    let fromI = -1, fromStart = -1, toI = -1, toEnd = -1;
-    for (let i2 = 0, pos = offset, prevEnd = offset; i2 < tile.children.length; i2++) {
-      let child = tile.children[i2], end = pos + child.length;
-      if (pos < from && end > to)
-        return domBoundsAround(child, from, to, pos);
-      if (end >= from && fromI == -1) {
-        fromI = i2;
-        fromStart = pos;
+function domBoundsFor(docTile, from, to) {
+  let before = null, after = null;
+  let scan = (tile, off) => {
+    for (let i2 = 0; i2 < tile.children.length && !after; i2++) {
+      let next = tile.children[i2], end = off + next.length;
+      if (next.dom.parentNode == tile.dom) {
+        if (end < from)
+          before = next;
+        else if (off > to)
+          after = next;
+        else if (off < from || end > to)
+          scan(next, off);
       }
-      if (pos > to && child.dom.parentNode == tile.dom) {
-        toI = i2;
-        toEnd = prevEnd;
-        break;
-      }
-      prevEnd = end;
-      pos = end + child.breakAfter;
+      off = end + next.breakAfter;
     }
-    return {
-      from: fromStart,
-      to: toEnd < 0 ? offset + tile.length : toEnd,
-      startDOM: (fromI ? tile.children[fromI - 1].dom.nextSibling : null) || tile.dom.firstChild,
-      endDOM: toI < tile.children.length && toI >= 0 ? tile.children[toI].dom : null
-    };
-  } else if (tile.isText()) {
-    return { from: offset, to: offset + tile.length, startDOM: tile.dom, endDOM: tile.dom.nextSibling };
-  } else {
-    return null;
-  }
+  };
+  scan(docTile, 0);
+  return {
+    from: before ? before.posAtEnd + before.breakAfter : 0,
+    to: after ? after.posAtStart : docTile.length,
+    startDOM: before ? before.dom : null,
+    endDOM: after ? after.dom : null
+  };
 }
 function applyDOMChange(view, domChange) {
   let change;
@@ -7958,6 +8010,8 @@ var InputState = class {
     this.insertingTextAt = 0;
     this.mouseSelection = null;
     this.draggedContent = null;
+    this.androidSelection = -1;
+    this.androidSelectionNeedsFlush = false;
     this.handleEvent = this.handleEvent.bind(this);
     this.notifiedFocused = view.hasFocus;
     if (browser.safari)
@@ -7966,6 +8020,7 @@ var InputState = class {
       firefoxCopyCutHack(view.contentDOM.ownerDocument);
   }
   handleEvent(event) {
+    console.log("event:", event.type);
     if (!eventBelongsToEditor(this.view, event) || this.ignoreDuringComposition(event))
       return;
     if (event.type == "keydown" && this.keydown(event))
@@ -8011,6 +8066,8 @@ var InputState = class {
   keydown(event) {
     this.lastKeyCode = event.keyCode;
     this.lastKeyTime = Date.now();
+    if (this.composing >= 0 && event.isComposing === false)
+      compositionEnd(this.view);
     if (event.keyCode == 9 && this.tabFocusMode > -1 && (!this.tabFocusMode || Date.now() <= this.tabFocusMode))
       return true;
     if (this.tabFocusMode > 0 && event.keyCode != 27 && modifierCodes.indexOf(event.keyCode) < 0)
@@ -8071,6 +8128,27 @@ var InputState = class {
   destroy() {
     if (this.mouseSelection)
       this.mouseSelection.destroy();
+  }
+  selectionchange() {
+    if (this.androidSelection > -1)
+      this.scheduleAndroidSelectionEnd();
+  }
+  startAndroidSelection() {
+    this.scheduleAndroidSelectionEnd();
+  }
+  scheduleAndroidSelectionEnd() {
+    this.view.win.clearTimeout(this.androidSelection);
+    this.androidSelection = this.view.win.setTimeout(() => this.endAndroidSelection(), 1e3);
+  }
+  endAndroidSelection() {
+    if (this.androidSelection > -1) {
+      this.view.win.clearTimeout(this.androidSelection);
+      this.androidSelection = -1;
+      if (this.androidSelectionNeedsFlush) {
+        this.androidSelectionNeedsFlush = false;
+        this.view.docView.updateSelection(true);
+      }
+    }
   }
 };
 function iosVirtualKeyboardOpen(win) {
@@ -8162,15 +8240,15 @@ var MouseSelection = class {
       ({ left, right } = this.scrollParents.x.getBoundingClientRect());
     if (this.scrollParents.y)
       ({ top: top2, bottom } = this.scrollParents.y.getBoundingClientRect());
-    let margins = getScrollMargins(this.view);
-    if (event.clientX - margins.left <= left + dragScrollMargin)
-      sx = -dragScrollSpeed(left - event.clientX);
-    else if (event.clientX + margins.right >= right - dragScrollMargin)
-      sx = dragScrollSpeed(event.clientX - right);
-    if (event.clientY - margins.top <= top2 + dragScrollMargin)
-      sy = -dragScrollSpeed(top2 - event.clientY);
-    else if (event.clientY + margins.bottom >= bottom - dragScrollMargin)
-      sy = dragScrollSpeed(event.clientY - bottom);
+    let scrollRect = clipMargins({ left, right, top: top2, bottom }, getCoveredMargins(this.view));
+    if (event.clientX <= scrollRect.left + dragScrollMargin)
+      sx = -dragScrollSpeed(scrollRect.left - event.clientX);
+    else if (event.clientX >= scrollRect.right - dragScrollMargin)
+      sx = dragScrollSpeed(event.clientX - scrollRect.right);
+    if (event.clientY <= scrollRect.top + dragScrollMargin)
+      sy = -dragScrollSpeed(scrollRect.top - event.clientY);
+    else if (event.clientY >= scrollRect.bottom - dragScrollMargin)
+      sy = dragScrollSpeed(event.clientY - scrollRect.bottom);
     this.setScrollSpeed(sx, sy);
   }
   up(event) {
@@ -8345,8 +8423,10 @@ observers.touchstart = (view, e) => {
 observers.touchmove = (view) => {
   view.inputState.setSelectionOrigin("select.pointer");
 };
-observers.touchend = (view, e) => {
+observers.touchend = observers.touchcancel = (view, e) => {
   view.inputState.touchActive = false;
+  if (browser.chrome && browser.android && e.type == "touchcancel")
+    view.inputState.startAndroidSelection();
 };
 handlers.mousedown = (view, event) => {
   view.observer.flush();
@@ -8638,7 +8718,7 @@ observers.compositionstart = observers.compositionupdate = (view, event) => {
     view.inputState.composing = 0;
   }
 };
-observers.compositionend = (view) => {
+var compositionEnd = observers.compositionend = (view) => {
   if (view.observer.editContext)
     return;
   view.inputState.composing = -1;
@@ -8658,10 +8738,13 @@ observers.compositionend = (view) => {
   }
 };
 observers.contextmenu = (view) => {
+  view.inputState.endAndroidSelection();
   view.inputState.lastContextMenu = Date.now();
 };
 handlers.beforeinput = (view, event) => {
   var _a2, _b;
+  if (view.inputState.composing >= 0 && event.isComposing === false)
+    compositionEnd(view);
   if (event.inputType == "insertText" || event.inputType == "insertCompositionText") {
     view.inputState.insertingText = event.data;
     view.inputState.insertingTextAt = Date.now();
@@ -8776,13 +8859,22 @@ var HeightOracle = class {
   }
 };
 var MeasuredHeights = class {
-  constructor(from, heights) {
+  constructor(from, heights, gaps) {
     this.from = from;
     this.heights = heights;
+    this.gaps = gaps;
     this.index = 0;
   }
   get more() {
     return this.index < this.heights.length;
+  }
+  hasGap(from, to) {
+    if (this.gaps) {
+      for (let g of this.gaps)
+        if (g.from < to && g.to > from)
+          return true;
+    }
+    return false;
   }
 };
 var BlockInfo = class _BlockInfo {
@@ -9026,9 +9118,13 @@ var HeightMapText = class _HeightMapText extends HeightMapBlock {
     }
   }
   updateHeight(oracle, offset = 0, force = false, measured) {
+    let estimate = force || this.outdated;
     if (measured && measured.from <= offset && measured.more) {
       this.setMeasuredHeight(measured);
-    } else if (force || this.outdated) {
+      if (measured.hasGap(offset, offset + this.length))
+        estimate = true;
+    }
+    if (estimate) {
       this.spaceAbove = 0;
       this.setHeight(Math.max(this.widgetHeight, oracle.heightForLine(this.length - this.collapsed)) + this.breaks * oracle.lineHeight);
     }
@@ -9550,7 +9646,7 @@ var ViewState = class {
     }
     this.updateViewportLines();
     this.lineGaps = this.ensureLineGaps([]);
-    this.lineGapDeco = Decoration.set(this.lineGaps.map((gap) => gap.draw(this, false)));
+    this.lineGapDeco = Decoration.set(this.lineGaps.map((gap) => gap.draw(this, guessWrapping)));
     this.scrollParent = view.scrollDOM;
     this.computeVisibleRanges();
   }
@@ -9668,8 +9764,8 @@ var ViewState = class {
     }
     if (!this.inView && !this.scrollTarget && !inWindow(view.dom))
       return 0;
-    let contentWidth = domRect.width;
-    if (this.contentDOMWidth != contentWidth || this.editorHeight != view.scrollDOM.clientHeight) {
+    let contentWidth = domRect.width, oldContentWidth = this.contentDOMWidth;
+    if (oldContentWidth != contentWidth || this.editorHeight != view.scrollDOM.clientHeight) {
       this.contentDOMWidth = domRect.width;
       this.editorHeight = view.scrollDOM.clientHeight;
       result |= 16;
@@ -9678,7 +9774,7 @@ var ViewState = class {
       let lineHeights = view.docView.measureVisibleLineHeights(this.viewport);
       if (oracle.mustRefreshForHeights(lineHeights))
         refresh = true;
-      if (refresh || oracle.lineWrapping && Math.abs(contentWidth - this.contentDOMWidth) > oracle.charWidth) {
+      if (refresh || oracle.lineWrapping && Math.abs(contentWidth - oldContentWidth) > oracle.charWidth) {
         let { lineHeight, charWidth, textHeight } = view.docView.measureTextSize();
         refresh = lineHeight > 0 && oracle.refresh(whiteSpace, lineHeight, charWidth, textHeight, Math.max(5, contentWidth / charWidth), lineHeights);
         if (refresh) {
@@ -9693,7 +9789,8 @@ var ViewState = class {
       clearHeightChangeFlag();
       for (let vp of this.viewports) {
         let heights = vp.from == this.viewport.from ? lineHeights : view.docView.measureVisibleLineHeights(vp);
-        this.heightMap = (refresh ? HeightMap.empty().applyChanges(this.stateDeco, Text.empty, this.heightOracle, [new ChangedRange(0, 0, 0, view.state.doc.length)]) : this.heightMap).updateHeight(oracle, 0, refresh, new MeasuredHeights(vp.from, heights));
+        let wrapGaps = this.lineGaps.length && this.heightOracle.lineWrapping ? this.lineGaps : null;
+        this.heightMap = (refresh ? HeightMap.empty().applyChanges(this.stateDeco, Text.empty, this.heightOracle, [new ChangedRange(0, 0, 0, view.state.doc.length)]) : this.heightMap).updateHeight(oracle, 0, refresh, new MeasuredHeights(vp.from, heights, wrapGaps));
       }
       if (heightChangeFlag)
         result |= 2;
@@ -9715,6 +9812,10 @@ var ViewState = class {
       view.docView.enforceCursorAssoc();
     }
     return result;
+  }
+  setMustMeasure() {
+    if (!this.mustMeasureContent)
+      this.mustMeasureContent = true;
   }
   get visibleTop() {
     return this.scaler.fromDOM(this.pixelViewport.top);
@@ -10410,6 +10511,8 @@ var DOMObserver = class {
         this.queue.push(mut);
       if ((browser.ie && browser.ie_version <= 11 || browser.ios && view.composing) && mutations.some((m) => m.type == "childList" && m.removedNodes.length || m.type == "characterData" && m.oldValue.length > m.target.nodeValue.length))
         this.flushSoon();
+      else if (browser.ios && mutations.some((m) => m.type == "childList" && Array.prototype.some.call(m.addedNodes, isBlockElement)))
+        this.flushSoon();
       else
         this.flush();
     });
@@ -10502,6 +10605,7 @@ var DOMObserver = class {
   }
   onSelectionChange(event) {
     let wasChanged = this.selectionChanged;
+    this.view.inputState.selectionchange();
     if (!this.readSelectionRange() || this.delayedAndroidKey)
       return;
     let { view } = this, sel = this.selectionRange;
@@ -10521,14 +10625,14 @@ var DOMObserver = class {
   }
   readSelectionRange() {
     let { view } = this;
-    let selection = getSelection(view.root);
+    let selection = view.dom.isConnected ? getSelection(view.root) : null;
     if (!selection)
       return false;
     let range = browser.safari && view.root.nodeType == 11 && view.root.activeElement == this.dom && safariSelectionRangeHack(this.view, selection) || selection;
     if (!range || this.selectionRange.eq(range))
       return false;
     let local = hasSelection(this.dom, range);
-    if (local && !this.selectionChanged && view.inputState.lastFocusTime > Date.now() - 200 && view.inputState.lastTouchTime < Date.now() - 300 && atElementStart(this.dom, range)) {
+    if (local && !this.selectionChanged && view.inputState.lastFocusTime > Date.now() - 200 && view.inputState.lastTouchTime < Date.now() - 300 && atElementStart(this.dom, range) && this.view.updateState == 0) {
       this.view.inputState.lastFocusTime = 0;
       view.docView.updateSelection();
       return false;
@@ -10652,11 +10756,14 @@ var DOMObserver = class {
         this.flush();
       });
   }
-  forceFlush() {
+  clearDelayedFlush() {
     if (this.delayedFlush >= 0) {
       this.view.win.cancelAnimationFrame(this.delayedFlush);
       this.delayedFlush = -1;
     }
+  }
+  forceFlush() {
+    this.clearDelayedFlush();
     this.flush();
   }
   pendingRecords() {
@@ -10666,8 +10773,10 @@ var DOMObserver = class {
   }
   processRecords() {
     let records = this.pendingRecords();
-    if (records.length)
+    if (records.length) {
       this.queue = [];
+      this.view.viewState.setMustMeasure();
+    }
     let from = -1, to = -1, typeOver = false;
     for (let record of records) {
       let range = this.readMutation(record);
@@ -11177,11 +11286,14 @@ var EditorView = class _EditorView {
     if (pendingKey) {
       this.observer.clearDelayedAndroidKey();
       domChange = this.observer.readChange();
-      if (domChange && !this.state.doc.eq(state.doc) || !this.state.selection.eq(state.selection))
-        domChange = null;
+    } else if (this.observer.delayedFlush > -1) {
+      this.observer.clearDelayedFlush();
+      domChange = this.observer.readChange();
     } else {
       this.observer.clear();
     }
+    if (domChange && !this.state.doc.eq(state.doc) || !this.state.selection.eq(state.selection))
+      domChange = null;
     if (state.facet(EditorState.phrases) != this.state.facet(EditorState.phrases))
       return this.setState(state);
     update = ViewUpdate.create(this, state, transactions);
@@ -11217,7 +11329,7 @@ var EditorView = class _EditorView {
       this.updateState = 0;
     }
     if (update.startState.facet(theme) != update.state.facet(theme))
-      this.viewState.mustMeasureContent = true;
+      this.viewState.setMustMeasure();
     if (redrawn || attrsChanged || scrollTarget || this.viewState.mustEnforceCursorAssoc || this.viewState.mustMeasureContent)
       this.requestMeasure();
     if (redrawn)
@@ -11991,6 +12103,7 @@ EditorView.cursorScrollMargin = /* @__PURE__ */ Facet.define({
     return { x, y };
   }
 });
+EditorView.coveredMargins = coveredMargins;
 EditorView.scrollMargins = scrollMargins;
 EditorView.darkTheme = darkTheme;
 EditorView.cspNonce = /* @__PURE__ */ Facet.define({ combine: (values) => values.length ? values[0] : "" });
@@ -13278,8 +13391,10 @@ var tooltipPlugin = /* @__PURE__ */ ViewPlugin.fromClass(class {
     if (this.position == "fixed" && this.manager.tooltipViews.length) {
       let { dom } = this.manager.tooltipViews[0];
       if (browser.safari) {
-        let rect = dom.getBoundingClientRect();
-        makeAbsolute = Math.abs(rect.top + 1e4) > 1 || Math.abs(rect.left) > 1;
+        if (dom.style.top == Outside && dom.style.left == "0px") {
+          let rect = dom.getBoundingClientRect();
+          makeAbsolute = Math.abs(rect.top + 1e4) > 1 || Math.abs(rect.left) > 1;
+        }
       } else {
         makeAbsolute = !!dom.offsetParent && dom.offsetParent != this.container.ownerDocument.body;
       }
@@ -13297,14 +13412,8 @@ var tooltipPlugin = /* @__PURE__ */ ViewPlugin.fromClass(class {
     } else {
       fixedLeft = fixedRange(this.view).left;
     }
-    let visible = this.view.scrollDOM.getBoundingClientRect(), margins = getScrollMargins(this.view);
     return {
-      visible: {
-        left: visible.left + margins.left,
-        top: visible.top + margins.top,
-        right: visible.right - margins.right,
-        bottom: visible.bottom - margins.bottom
-      },
+      visible: clipMargins(this.view.scrollDOM.getBoundingClientRect(), getCoveredMargins(this.view)),
       parent: this.parent ? this.container.getBoundingClientRect() : this.view.dom.getBoundingClientRect(),
       pos: this.manager.tooltips.map((t2, i2) => {
         let tv = this.manager.tooltipViews[i2];
@@ -13606,11 +13715,15 @@ var HoverPlugin = class {
       if (pos == null)
         return;
       let posCoords = view.coordsAtPos(pos);
-      if (!posCoords || lastMove.y < posCoords.top || lastMove.y > posCoords.bottom || lastMove.x < posCoords.left - view.defaultCharacterWidth || lastMove.x > posCoords.right + view.defaultCharacterWidth)
+      if (!posCoords || lastMove.y < posCoords.top || lastMove.y > posCoords.bottom)
         return;
       let bidi = view.bidiSpans(view.state.doc.lineAt(pos)).find((s) => s.from <= pos && s.to >= pos);
       let rtl = bidi && bidi.dir == Direction.RTL ? -1 : 1;
       side = lastMove.x < posCoords.left ? -rtl : rtl;
+      let charRect = side < 0 ? pos ? view.coordsForChar(pos - 1) : null : pos < view.state.doc.length ? view.coordsForChar(pos) : null;
+      let width = Math.max(charRect ? charRect.right - charRect.left : 0, view.defaultCharacterWidth);
+      if (lastMove.x < posCoords.left - width || lastMove.x > posCoords.right + width)
+        return;
     }
     this.activateHover(view, pos, side);
   }
@@ -13865,9 +13978,20 @@ var panelPlugin = /* @__PURE__ */ ViewPlugin.fromClass(class {
     this.bottom.sync([]);
   }
 }, {
-  provide: (plugin) => EditorView.scrollMargins.of((view) => {
+  provide: (plugin) => EditorView.coveredMargins.of((view) => {
     let value = view.plugin(plugin);
-    return value && { top: value.top.scrollMargin(), bottom: value.bottom.scrollMargin() };
+    if (!value)
+      return null;
+    let top2, bottom, elt;
+    if (value.top.dom && !value.top.container) {
+      top2 = value.top.dom.getBoundingClientRect().bottom;
+      elt = value.top.dom;
+    }
+    if (value.bottom.dom && !value.bottom.container) {
+      bottom = value.bottom.dom.getBoundingClientRect().top;
+      elt = value.bottom.dom;
+    }
+    return elt ? { top: top2, bottom, elt } : null;
   })
 });
 var PanelGroup = class {
@@ -13913,9 +14037,6 @@ var PanelGroup = class {
     }
     while (curDOM)
       curDOM = rm(curDOM);
-  }
-  scrollMargin() {
-    return !this.dom || this.container ? 0 : Math.max(0, this.top ? this.dom.getBoundingClientRect().bottom - Math.max(0, this.view.scrollDOM.getBoundingClientRect().top) : Math.min(innerHeight, this.view.scrollDOM.getBoundingClientRect().bottom) - this.dom.getBoundingClientRect().top);
   }
   syncClasses() {
     if (!this.container || this.classes == this.view.themeClasses)
@@ -14238,12 +14359,14 @@ var gutterView = /* @__PURE__ */ ViewPlugin.fromClass(class {
       this.domAfter.remove();
   }
 }, {
-  provide: (plugin) => EditorView.scrollMargins.of((view) => {
+  provide: (plugin) => EditorView.coveredMargins.of((view) => {
+    var _a2;
     let value = view.plugin(plugin);
     if (!value || value.gutters.length == 0 || !value.fixed)
       return null;
-    let before = value.dom.offsetWidth * view.scaleX, after = value.domAfter ? value.domAfter.offsetWidth * view.scaleX : 0;
-    return view.textDirection == Direction.LTR ? { left: before, right: after } : { right: before, left: after };
+    let before = value.dom.getBoundingClientRect();
+    let after = (_a2 = value.domAfter) === null || _a2 === void 0 ? void 0 : _a2.getBoundingClientRect();
+    return view.textDirection == Direction.LTR ? { left: before.right, right: after === null || after === void 0 ? void 0 : after.left, elt: value.dom } : { right: before.left, left: after === null || after === void 0 ? void 0 : after.right, elt: value.dom };
   })
 });
 function asArray2(val) {
@@ -15790,7 +15913,6 @@ function buildTree(data) {
   let contextHash = 0, lookAhead = 0;
   function takeNode(parentStart, minPos, children2, positions2, inRepeat, depth) {
     let { id, start, end, size } = cursor;
-    let lookAheadAtStart = lookAhead, contextAtStart = contextHash;
     if (size < 0) {
       cursor.next();
       if (size == -1) {
@@ -15818,6 +15940,7 @@ function buildTree(data) {
       node = new TreeBuffer(data2, end - buffer2.start, nodeSet2);
       startPos = buffer2.start - parentStart;
     } else {
+      let lookAheadAtStart = lookAhead, contextAtStart = contextHash;
       let endPos = cursor.pos - size;
       cursor.next();
       let localChildren = [], localPositions = [];
@@ -15826,7 +15949,7 @@ function buildTree(data) {
       while (cursor.pos > endPos) {
         if (localInRepeat >= 0 && cursor.id == localInRepeat && cursor.size >= 0) {
           if (cursor.end <= lastEnd - maxBufferLength) {
-            makeRepeatLeaf(localChildren, localPositions, start, lastGroup, cursor.end, lastEnd, localInRepeat, groupLookAhead, contextAtStart);
+            makeRepeatLeaf(localChildren, localPositions, start, lastGroup, cursor.end, lastEnd, localInRepeat, groupLookAhead, contextHash);
             lastGroup = localChildren.length;
             lastEnd = cursor.end;
             groupLookAhead = lookAhead;
@@ -15837,7 +15960,7 @@ function buildTree(data) {
         } else {
           if (localInRepeat >= 0 && cursor.size == -1 && reused[cursor.id].type == nodeSet2.types[localInRepeat]) {
             if (lastGroup < localChildren.length)
-              makeRepeatLeaf(localChildren, localPositions, start, lastGroup, cursor.end, lastEnd, localInRepeat, groupLookAhead, contextAtStart);
+              makeRepeatLeaf(localChildren, localPositions, start, lastGroup, cursor.end, lastEnd, localInRepeat, groupLookAhead, contextHash);
             lastGroup = localChildren.length + 1;
             lastEnd = cursor.start;
             groupLookAhead = lookAhead;
@@ -15846,11 +15969,11 @@ function buildTree(data) {
         }
       }
       if (localInRepeat >= 0 && lastGroup > 0 && lastGroup < localChildren.length)
-        makeRepeatLeaf(localChildren, localPositions, start, lastGroup, start, lastEnd, localInRepeat, groupLookAhead, contextAtStart);
+        makeRepeatLeaf(localChildren, localPositions, start, lastGroup, start, lastEnd, localInRepeat, groupLookAhead, contextHash);
       localChildren.reverse();
       localPositions.reverse();
       if (localInRepeat > -1 && lastGroup > 0) {
-        let make = makeBalanced(type, contextAtStart);
+        let make = makeBalanced(type);
         node = balanceRange(type, localChildren, localPositions, 0, localChildren.length, 0, end - start, make, make);
       } else {
         node = makeTree(type, localChildren, localPositions, end - start, lookAheadAtStart - end, contextAtStart);
@@ -15889,8 +16012,9 @@ function buildTree(data) {
       positions2.push(start - parentStart);
     }
   }
-  function makeBalanced(type, contextHash2) {
+  function makeBalanced(type) {
     return (children2, positions2, length2) => {
+      var _a3;
       let lookAhead2 = 0, lastI = children2.length - 1, last2, lookAheadProp;
       if (lastI >= 0 && (last2 = children2[lastI]) instanceof Tree) {
         if (!lastI && last2.type == type && last2.length == length2)
@@ -15898,6 +16022,12 @@ function buildTree(data) {
         if (lookAheadProp = last2.prop(NodeProp.lookAhead))
           lookAhead2 = positions2[lastI] + last2.length + lookAheadProp - length2;
       }
+      let contextHash2 = 0;
+      for (let i2 = 0; i2 < children2.length; i2++)
+        if (children2[i2] instanceof Tree) {
+          contextHash2 = (_a3 = children2[i2].prop(NodeProp.contextHash)) !== null && _a3 !== void 0 ? _a3 : 0;
+          break;
+        }
       return makeTree(type, children2, positions2, length2, lookAhead2, contextHash2);
     };
   }

@@ -1,11 +1,11 @@
 import {
   completeFromList,
   ifNotIn
-} from "./chunk-WZCG6PDI.js";
+} from "./chunk-C4SMQ6EC.js";
 import {
   ExternalTokenizer,
   LRParser
-} from "./chunk-DKD5AORT.js";
+} from "./chunk-JFY7WIJ3.js";
 import {
   LRLanguage,
   LanguageSupport,
@@ -15,7 +15,7 @@ import {
   styleTags,
   syntaxTree,
   tags
-} from "./chunk-CLU7NBVW.js";
+} from "./chunk-ZL44EIS7.js";
 import {
   __spreadProps,
   __spreadValues

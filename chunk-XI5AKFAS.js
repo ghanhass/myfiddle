@@ -1,13 +1,13 @@
 import {
   html
-} from "./chunk-VZPZBF7M.js";
-import "./chunk-SNFIUQWE.js";
-import "./chunk-75PGF7BR.js";
-import "./chunk-WZCG6PDI.js";
+} from "./chunk-VR34EZDX.js";
+import "./chunk-6KRQ3NX6.js";
+import "./chunk-B5J5EZGB.js";
+import "./chunk-C4SMQ6EC.js";
 import {
   ExternalTokenizer,
   LRParser
-} from "./chunk-DKD5AORT.js";
+} from "./chunk-JFY7WIJ3.js";
 import {
   EditorSelection,
   EditorView,
@@ -20,7 +20,7 @@ import {
   styleTags,
   syntaxTree,
   tags
-} from "./chunk-CLU7NBVW.js";
+} from "./chunk-ZL44EIS7.js";
 import "./chunk-W4XONAYD.js";
 
 // node_modules/@codemirror/lang-liquid/dist/index.js
@@ -88,10 +88,12 @@ function rawTokenizer(endTag, text2, tagStart2) {
     for (; ; ) {
       let { next } = input;
       if (next == 123 && input.peek(1) == 37) {
-        let scan = 2;
+        let scan = 2, size = 2;
         for (; ; scan++) {
           let ch = input.peek(scan);
-          if (ch != 32 && ch != 10)
+          if (ch == 45 && scan == 2)
+            size++;
+          else if (ch != 32 && ch != 10)
             break;
         }
         let word = "";
@@ -104,7 +106,7 @@ function rawTokenizer(endTag, text2, tagStart2) {
         if (word == endTag) {
           if (input.pos > start)
             break;
-          input.acceptToken(tagStart2, 2);
+          input.acceptToken(tagStart2, size);
           break;
         }
       } else if (next < 0) {
