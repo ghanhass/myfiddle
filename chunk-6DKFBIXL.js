@@ -46473,7 +46473,8 @@ var updateRuntimeLayoutDataAction = createAction(
   props()
 );
 var requestFiddlesHistoryListFromApiAction = createAction(
-  "[FiddlesHistoryList] Request Retrieving Fiddle history list"
+  "[FiddlesHistoryList] Request Retrieving Fiddle history list",
+  props()
 );
 var closeFiddlesHistoryModal = createAction(
   "[FiddlesHistoryList] Close Modal"
@@ -46516,15 +46517,17 @@ var selectFiddleState = createFeatureSelector("fiddleState");
 var selectFiddleApiResponseState = createFeatureSelector("fiddleApiResponseState");
 var selectFiddleData = createSelector(selectFiddleState, (state) => state.fiddleData);
 var selectRuntimeLayoutData = createSelector(selectFiddleState, (state) => state.runtimeLayoutData);
-var selectFiddlesHistoryList = createSelector(selectFiddleState, (state) => state.fiddlesHistoryList.data);
+var selectFiddlesHistoryList = createSelector(selectFiddleState, (state) => state.fiddlesHistoryList);
+var selectFiddlesHistoryListData = createSelector(selectFiddleState, (state) => state.fiddlesHistoryList.data);
 var selectFiddlesHistoryListPage = createSelector(selectFiddleState, (state) => state.fiddlesHistoryList.page || 1);
 var selectFiddlesHistoryListTotalPages = createSelector(selectFiddleState, (state) => state.fiddlesHistoryList.totalPages);
-var selectLoadingStatus = createSelector(selectFiddleState, (state) => state.loading);
+var selectFiddlesHistoryFireBaseFirstVisible = createSelector(selectFiddleState, (state) => state.fiddlesHistoryList.fireBaseFirstVisible);
+var selectFiddlesHistoryFireBaseLastVisible = createSelector(selectFiddleState, (state) => state.fiddlesHistoryList.fireBaseLastVisible);
+var selectLoadingStatus = createSelector(selectFiddleState, (state) => state.apiLoading);
 var selectRessourcesLoadingStatus = createSelector(selectFiddleState, (state) => state.ressourcesLoading);
 var selectFiddlesHistoryLoadingStatus = createSelector(selectFiddleState, (state) => state.fiddlesHistoryLoading);
 var selectIframeLoadingStatus = createSelector(selectFiddleState, (state) => state.iframeLoading);
 var selectPersistedFiddleData = createSelector(selectFiddleApiResponseState, (state) => state.persistedFiddleData);
-var selectFiddlesHistoryFireBaseLastVisible = createSelector(selectFiddleState, (state) => state.fiddlesHistoryList.fireBaseLastVisible);
 
 // node_modules/@firebase/util/dist/postinstall.mjs
 var getDefaultsFromPostinstall = () => void 0;
@@ -87335,6 +87338,8 @@ var MainService = class _MainService {
   fiddleData = this.store.selectSignal(selectFiddleData);
   fiddlesHistoryListPage = this.store.selectSignal(selectFiddlesHistoryListPage);
   fiddlesHistoryFireBaseLastVisible = this.store.selectSignal(selectFiddlesHistoryFireBaseLastVisible);
+  fiddlesHistoryFireBaseFirstVisible = this.store.selectSignal(selectFiddlesHistoryFireBaseFirstVisible);
+  fiddlesHistoryList = this.store.selectSignal(selectFiddlesHistoryList);
   requestRunCode = new Subject();
   fireStore = inject2(Firestore2);
   fiddlesCollection = collection3(this.fireStore, "fiddles");
@@ -87357,30 +87362,62 @@ var MainService = class _MainService {
   redirectAfterSaveMode = false;
   scheduledRunFiddle = false;
   isFiddleConsoleThemeSet = false;
-  getFiddlesList(page) {
+  getFiddlesList(pageParam) {
+    let fireBaseFirstVisible = this.fiddlesHistoryFireBaseFirstVisible();
+    let fireBaseLastVisible = this.fiddlesHistoryFireBaseLastVisible();
+    console.log("fireBaseFirstVisible = ", fireBaseFirstVisible);
+    console.log("fireBaseLastVisible = ", fireBaseLastVisible);
     let getAllFromFirebase = () => __async(this, null, function* () {
       try {
-        let baseQuery = query2(
-          collection3(this.fireStore, "fiddles"),
-          //where("isPublic", "==", true), //todo make private and public fiddles
-          orderBy2("createdAt", "desc")
-        );
+        let baseQuery = query2(collection3(this.fireStore, "fiddles"));
         let countSnapshot = yield getCountFromServer2(baseQuery);
         let totalCount = countSnapshot.data().count;
-        let lastVisible = this.fiddlesHistoryFireBaseLastVisible();
-        let paginatedQuery = query2(baseQuery, limit2(10));
-        if (lastVisible) {
-          paginatedQuery = query2(paginatedQuery, startAfter2(lastVisible));
-        }
-        let snapshot = yield getDocs2(paginatedQuery);
-        const items = snapshot.docs.map((doc4) => {
-          return __spreadProps(__spreadValues({}, doc4.data()), {
-            id: doc4.id
+        let totalPages = Math.ceil(totalCount / 10);
+        let paginatedQuery = query2(baseQuery);
+        if (totalCount > 0) {
+          let items = [];
+          switch (true) {
+            case pageParam == "first":
+              paginatedQuery = query2(paginatedQuery, orderBy2("createdAt", "desc"), limit2(10));
+              break;
+            case pageParam == "prev":
+              paginatedQuery = query2(paginatedQuery, orderBy2("createdAt", "desc"), limitToLast2(10), endBefore2(fireBaseFirstVisible));
+              break;
+            case pageParam == "next":
+              paginatedQuery = query2(paginatedQuery, orderBy2("createdAt", "desc"), limit2(10), startAfter2(fireBaseLastVisible));
+              break;
+            case pageParam == "last":
+              let lastPageItemsCount = totalCount % 10;
+              paginatedQuery = query2(paginatedQuery, orderBy2("createdAt", "desc"), limitToLast2(lastPageItemsCount));
+              break;
+            case pageParam == "current":
+              paginatedQuery = query2(paginatedQuery, orderBy2("createdAt", "desc"), limit2(10));
+              if (fireBaseFirstVisible) {
+                paginatedQuery = query2(paginatedQuery, startAt2(fireBaseFirstVisible));
+              }
+              if (fireBaseLastVisible) {
+                paginatedQuery = query2(paginatedQuery, endAt2(fireBaseLastVisible));
+              }
+              break;
+          }
+          let snapshot = yield getDocs2(paginatedQuery);
+          items = snapshot.docs.map((doc4) => {
+            return __spreadProps(__spreadValues({}, doc4.data()), {
+              id: doc4.id
+            });
           });
-        });
-        let newLastVisible = snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
-        this.store.dispatch(updateFiddlesHistoryLastVisibleAction({ element: newLastVisible }));
-        return items;
+          let newFireBaseFirstVisible = snapshot.docs.length > 0 ? snapshot.docs[0] : null;
+          let newFireBaseLastVisible = snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
+          this.store.dispatch(updateFiddlesHistoryListAction({
+            fireBaseFirstVisible: newFireBaseFirstVisible,
+            fireBaseLastVisible: newFireBaseLastVisible,
+            total: totalCount,
+            totalPages
+          }));
+          return items;
+        } else {
+          return [];
+        }
       } catch (error) {
         return void 0;
       }
@@ -87425,24 +87462,20 @@ var MainService = class _MainService {
     }
   }
   getFiddle(fiddleId) {
-    console.log("getFiddle fiddleId = ", fiddleId);
     let getByIdFromFirebase = (id) => __async(this, null, function* () {
       try {
         const docRef = doc3(this.fireStore, "fiddles", id);
         const snapshot = yield getDoc2(docRef);
-        console.log("getFiddle snapshot = ", snapshot);
         if (!snapshot.exists())
           return void 0;
         return __spreadValues({ id: snapshot.id }, snapshot.data());
       } catch (error) {
-        console.log("getByIdFromFirebase error = ", error);
         return void 0;
       }
     });
     if (environment.apiMode == "firebase") {
       let res = from(getByIdFromFirebase(fiddleId));
       return res.pipe(map((value) => {
-        console.log("getByIdFromFirebase value = ", value);
         if (value) {
           return {
             message: "ok",
@@ -99825,7 +99858,7 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
     this.mainService = mainService;
     this.router = router;
     this.store = store2;
-    this.fiddlesHistoryList = this.store.selectSignal(selectFiddlesHistoryList);
+    this.fiddlesHistoryList = this.store.selectSignal(selectFiddlesHistoryListData);
     this.filteredFiddlesHistoryList = computed(() => {
       let totalElements = this.fiddlesHistoryList().filter((el) => {
         let arr = new Date(el.createdAt).toDateString().split(" ");
@@ -99879,10 +99912,10 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
     this.store.dispatch(updateFiddlesHistoryListPageAction({
       page: newPage
     }));
-    this.generateFiddlesList();
+    this.generateFiddlesList("next");
   }
-  generateFiddlesList() {
-    this.store.dispatch(requestFiddlesHistoryListFromApiAction());
+  generateFiddlesList(pageParam) {
+    this.store.dispatch(requestFiddlesHistoryListFromApiAction({ pageParam }));
   }
   prevPage() {
     let newPage = this.fiddlesHistoryListPage() - 1;
@@ -99890,7 +99923,7 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
       this.store.dispatch(updateFiddlesHistoryListPageAction({
         page: newPage
       }));
-      this.generateFiddlesList();
+      this.generateFiddlesList("prev");
     }
   }
   getFiddleType(fiddle) {
@@ -99900,13 +99933,13 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
     this.store.dispatch(updateFiddlesHistoryListPageAction({
       page: 1
     }));
-    this.generateFiddlesList();
+    this.generateFiddlesList("first");
   }
   lastPage() {
     this.store.dispatch(updateFiddlesHistoryListPageAction({
       page: this.fiddlesHistoryListTotalPages()
     }));
-    this.generateFiddlesList();
+    this.generateFiddlesList("last");
   }
   static \u0275fac = function FiddlesHistoryComponent_Factory(__ngFactoryType__) {
     return new (__ngFactoryType__ || _FiddlesHistoryComponent)(\u0275\u0275directiveInject(MainService), \u0275\u0275directiveInject(Router), \u0275\u0275directiveInject(Store));
@@ -99919,7 +99952,7 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
       let _t2;
       \u0275\u0275queryRefresh(_t2 = \u0275\u0275loadQuery()) && (ctx.historyLoader = _t2.first);
     }
-  }, inputs: { searchText: [1, "searchText"] }, outputs: { searchText: "searchTextChange", hideModal: "hideModal" }, decls: 36, vars: 25, consts: [["historyLoader", ""], [1, "history-container", 3, "ngClass"], [1, "search-table"], ["type", "text", 1, "form-control", 3, "ngModelChange", "ngModel", "placeholder"], [1, "table-container"], [3, "width", "height", "isLoaderShow"], [1, "table-wrapper"], [3, "ngStyle"], [1, "pagination", 3, "ngStyle"], [1, "prev-page-container"], [1, "btn", "first-page-btn", 3, "click", "disabled", "title"], ["aria-hidden", "true", 1, "fa", "fa-chevron-left"], [1, "btn", 3, "click", "disabled", "title"], [1, "next-page-container"], ["aria-hidden", "true", 1, "fa", "fa-chevron-right"], [1, "btn", "last-page-btn", 3, "click", "disabled", "title"], [1, "fiddle-link", "btn", 3, "click", "ngClass"]], template: function FiddlesHistoryComponent_Template(rf, ctx) {
+  }, inputs: { searchText: [1, "searchText"] }, outputs: { searchText: "searchTextChange", hideModal: "hideModal" }, decls: 36, vars: 26, consts: [["historyLoader", ""], [1, "history-container", 3, "ngClass"], [1, "search-table"], ["type", "text", 1, "form-control", 3, "ngModelChange", "ngModel", "placeholder"], [1, "table-container"], [3, "width", "height", "isLoaderShow"], [1, "table-wrapper"], [3, "ngStyle"], [1, "pagination", 3, "ngStyle"], [1, "prev-page-container"], [1, "btn", "first-page-btn", 3, "click", "disabled", "title"], ["aria-hidden", "true", 1, "fa", "fa-chevron-left"], [1, "btn", 3, "click", "disabled", "title"], [1, "next-page-container"], ["aria-hidden", "true", 1, "fa", "fa-chevron-right"], [1, "btn", "last-page-btn", 3, "click", "disabled", "title"], [1, "fiddle-link", "btn", 3, "click", "ngClass"]], template: function FiddlesHistoryComponent_Template(rf, ctx) {
     if (rf & 1) {
       const _r1 = \u0275\u0275getCurrentView();
       \u0275\u0275elementStart(0, "div", 1)(1, "div", 2)(2, "input", 3);
@@ -99975,24 +100008,24 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
       \u0275\u0275elementEnd()()()();
     }
     if (rf & 2) {
-      \u0275\u0275property("ngClass", \u0275\u0275pureFunction1(17, _c14, ctx.isLoading()));
+      \u0275\u0275property("ngClass", \u0275\u0275pureFunction1(18, _c14, ctx.isLoading()));
       \u0275\u0275advance(2);
       \u0275\u0275twoWayProperty("ngModel", ctx.searchText);
       \u0275\u0275property("placeholder", "Filter");
       \u0275\u0275advance(2);
       \u0275\u0275property("width", "100px")("height", "100px")("isLoaderShow", ctx.isLoading());
       \u0275\u0275advance(3);
-      \u0275\u0275property("ngStyle", \u0275\u0275pureFunction2(19, _c24, !ctx.isLoading() ? "all" : "none", !ctx.isLoading() ? 1 : 0.3));
+      \u0275\u0275property("ngStyle", \u0275\u0275pureFunction2(20, _c24, !ctx.isLoading() ? "all" : "none", !ctx.isLoading() ? 1 : 0.3));
       \u0275\u0275advance(12);
       \u0275\u0275repeater(ctx.filteredFiddlesHistoryList());
       \u0275\u0275advance(2);
-      \u0275\u0275property("ngStyle", \u0275\u0275pureFunction2(22, _c24, !ctx.isLoading() ? "all" : "none", !ctx.isLoading() ? 1 : 0.3));
+      \u0275\u0275property("ngStyle", \u0275\u0275pureFunction2(23, _c24, !ctx.isLoading() ? "all" : "none", !ctx.isLoading() ? 1 : 0.3));
       \u0275\u0275advance(2);
       \u0275\u0275property("disabled", ctx.fiddlesHistoryListPage() == 1)("title", "Go to first page");
       \u0275\u0275advance(3);
       \u0275\u0275property("disabled", ctx.fiddlesHistoryListPage() == 1)("title", "Go to previous page");
       \u0275\u0275advance(3);
-      \u0275\u0275textInterpolate1("Page: ", ctx.fiddlesHistoryListPage());
+      \u0275\u0275textInterpolate2("Page: ", ctx.fiddlesHistoryListPage(), "/", ctx.fiddlesHistoryListTotalPages());
       \u0275\u0275advance(2);
       \u0275\u0275property("disabled", ctx.fiddlesHistoryListTotalPages() && ctx.fiddlesHistoryListTotalPages() <= ctx.fiddlesHistoryListPage())("title", "Go to next page");
       \u0275\u0275advance(2);
@@ -100058,7 +100091,7 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
 
     </div>
 
-    <span>Page: {{fiddlesHistoryListPage()}}</span>
+    <span>Page: {{fiddlesHistoryListPage()}}/{{fiddlesHistoryListTotalPages()}}</span>
 
     <div class="next-page-container">
       <button
@@ -101516,9 +101549,7 @@ var MainComponent = class _MainComponent {
               }
             }));
           } else {
-            setTimeout(() => {
-              this.changeLayout(res.layout, res);
-            }, 1);
+            this.changeLayout(res.layout, res);
           }
         }
         this.fiddleTitle.set(res.title);
@@ -101567,9 +101598,7 @@ var MainComponent = class _MainComponent {
             loading: false
           }));
           if (this.fiddleData().appMode == "fiddle") {
-            setTimeout(() => {
-              this.changeLayout(1);
-            }, 1);
+            this.changeLayout(1);
           }
         }
       }
@@ -101638,71 +101667,73 @@ var MainComponent = class _MainComponent {
     return iframeHeaderStyleObject;
   }
   changeLayout(newLayout, fiddleDataParam) {
-    let mainContainerEl = this.mainContainer.nativeElement;
-    if (mainContainerEl) {
-      if (fiddleDataParam) {
-        this.getAndAdaptSavedCodesPartSizes(fiddleDataParam);
-        this.fiddleTitle.set(fiddleDataParam.title);
-      } else {
-        this.store.dispatch(updateFiddleDataAction({
-          mainContainerHeight: mainContainerEl.offsetHeight,
-          mainContainerWidth: mainContainerEl.offsetWidth,
-          mainContainerSize: [1, 3].includes(newLayout) ? mainContainerEl.offsetHeight : mainContainerEl.offsetWidth
-        }));
-        this.store.dispatch(updateRuntimeLayoutDataAction({
-          partsSizesData: {
-            emptyArea_1_Size: 0,
-            emptyArea_2_Size: 0
+    setTimeout(() => {
+      let mainContainerEl = this.mainContainer.nativeElement;
+      if (mainContainerEl) {
+        if (fiddleDataParam) {
+          this.getAndAdaptSavedCodesPartSizes(fiddleDataParam);
+          this.fiddleTitle.set(fiddleDataParam.title);
+        } else {
+          this.store.dispatch(updateFiddleDataAction({
+            mainContainerHeight: mainContainerEl.offsetHeight,
+            mainContainerWidth: mainContainerEl.offsetWidth,
+            mainContainerSize: [1, 3].includes(newLayout) ? mainContainerEl.offsetHeight : mainContainerEl.offsetWidth
+          }));
+          this.store.dispatch(updateRuntimeLayoutDataAction({
+            partsSizesData: {
+              emptyArea_1_Size: 0,
+              emptyArea_2_Size: 0
+            }
+          }));
+          switch (newLayout) {
+            case 1:
+              this.store.dispatch(updateFiddleDataAction({
+                htmlPartSize: (mainContainerEl.offsetHeight - 10) / 3,
+                cssPartSize: (mainContainerEl.offsetHeight - 10) / 3,
+                jsPartSize: (mainContainerEl.offsetHeight - 10) / 3,
+                codesPartSize: 350,
+                layout: newLayout,
+                mainContainerSize: mainContainerEl.offsetHeight
+              }));
+              break;
+            case 2:
+              this.store.dispatch(updateFiddleDataAction({
+                htmlPartSize: (mainContainerEl.offsetWidth - 10) / 3,
+                cssPartSize: (mainContainerEl.offsetWidth - 10) / 3,
+                jsPartSize: (mainContainerEl.offsetWidth - 10) / 3,
+                codesPartSize: 350,
+                layout: newLayout,
+                mainContainerSize: mainContainerEl.offsetWidth
+              }));
+              break;
+            case 3:
+              this.store.dispatch(updateFiddleDataAction({
+                htmlPartSize: (mainContainerEl.offsetHeight - 10) / 3,
+                cssPartSize: (mainContainerEl.offsetHeight - 10) / 3,
+                jsPartSize: (mainContainerEl.offsetHeight - 10) / 3,
+                codesPartSize: 350,
+                layout: newLayout,
+                mainContainerSize: mainContainerEl.offsetHeight
+              }));
+              break;
+            case 4:
+              this.store.dispatch(updateFiddleDataAction({
+                htmlPartSize: (mainContainerEl.offsetWidth - 10) / 3,
+                cssPartSize: (mainContainerEl.offsetWidth - 10) / 3,
+                jsPartSize: (mainContainerEl.offsetWidth - 10) / 3,
+                codesPartSize: 350,
+                layout: newLayout,
+                mainContainerSize: mainContainerEl.offsetWidth
+              }));
+              break;
           }
-        }));
-        switch (newLayout) {
-          case 1:
-            this.store.dispatch(updateFiddleDataAction({
-              htmlPartSize: (mainContainerEl.offsetHeight - 10) / 3,
-              cssPartSize: (mainContainerEl.offsetHeight - 10) / 3,
-              jsPartSize: (mainContainerEl.offsetHeight - 10) / 3,
-              codesPartSize: 350,
-              layout: newLayout,
-              mainContainerSize: mainContainerEl.offsetHeight
-            }));
-            break;
-          case 2:
-            this.store.dispatch(updateFiddleDataAction({
-              htmlPartSize: (mainContainerEl.offsetWidth - 10) / 3,
-              cssPartSize: (mainContainerEl.offsetWidth - 10) / 3,
-              jsPartSize: (mainContainerEl.offsetWidth - 10) / 3,
-              codesPartSize: 350,
-              layout: newLayout,
-              mainContainerSize: mainContainerEl.offsetWidth
-            }));
-            break;
-          case 3:
-            this.store.dispatch(updateFiddleDataAction({
-              htmlPartSize: (mainContainerEl.offsetHeight - 10) / 3,
-              cssPartSize: (mainContainerEl.offsetHeight - 10) / 3,
-              jsPartSize: (mainContainerEl.offsetHeight - 10) / 3,
-              codesPartSize: 350,
-              layout: newLayout,
-              mainContainerSize: mainContainerEl.offsetHeight
-            }));
-            break;
-          case 4:
-            this.store.dispatch(updateFiddleDataAction({
-              htmlPartSize: (mainContainerEl.offsetWidth - 10) / 3,
-              cssPartSize: (mainContainerEl.offsetWidth - 10) / 3,
-              jsPartSize: (mainContainerEl.offsetWidth - 10) / 3,
-              codesPartSize: 350,
-              layout: newLayout,
-              mainContainerSize: mainContainerEl.offsetWidth
-            }));
-            break;
+          this.store.dispatch(updateFiddleDataAction({
+            iframeResizeValue: this.fiddleData().mainContainerSize - 5 - 5
+          }));
         }
-        this.store.dispatch(updateFiddleDataAction({
-          iframeResizeValue: this.fiddleData().mainContainerSize - 5 - 5
-        }));
+        this.setIframeHeightAndWidth();
       }
-      this.setIframeHeightAndWidth();
-    }
+    }, 1);
   }
   onLayoutIconClick(event, layout) {
     this.changeLayout(layout);
@@ -102666,7 +102697,7 @@ var MainComponent = class _MainComponent {
   }
   showHistoryModal() {
     this.modalHistory.show();
-    this.store.dispatch(requestFiddlesHistoryListFromApiAction());
+    this.store.dispatch(requestFiddlesHistoryListFromApiAction({ pageParam: "current" }));
   }
   getCodePartGutterStyle(type) {
     let obj = {
@@ -103922,12 +103953,6 @@ var initialFiddleState = {
       isCssFullScreen: false,
       isJsFullScreen: false
     },
-    generalData: {
-      showIframeOverlay: true,
-      mouseDownXorY: 0,
-      isFiddleWidthInputDisabled: false,
-      isFiddleHeightInputDisabled: false
-    },
     codesPartStretchData: {
       previousCodesPartSizes: {
         layout: 1,
@@ -103959,7 +103984,7 @@ var initialFiddleState = {
     data: [],
     page: 1
   },
-  loading: true,
+  apiLoading: true,
   ressourcesLoading: false,
   fiddlesHistoryLoading: false,
   iframeLoading: false
@@ -103994,7 +104019,7 @@ var fiddleStateReducer = createReducer(
       fiddleData: __spreadValues(__spreadValues({}, state.fiddleData), actionProps),
       runtimeLayoutData: __spreadValues({}, state.runtimeLayoutData),
       fiddlesHistoryList: __spreadValues({}, state.fiddlesHistoryList),
-      loading: state.loading,
+      apiLoading: state.apiLoading,
       ressourcesLoading: state.ressourcesLoading,
       fiddlesHistoryLoading: state.fiddlesHistoryLoading,
       iframeLoading: state.iframeLoading
@@ -104006,7 +104031,7 @@ var fiddleStateReducer = createReducer(
       fiddleData: __spreadValues({}, state.fiddleData),
       runtimeLayoutData: __spreadValues({}, state.runtimeLayoutData),
       fiddlesHistoryList: __spreadValues({}, state.fiddlesHistoryList),
-      loading: true,
+      apiLoading: true,
       ressourcesLoading: state.ressourcesLoading,
       fiddlesHistoryLoading: state.fiddlesHistoryLoading,
       iframeLoading: state.iframeLoading
@@ -104017,7 +104042,7 @@ var fiddleStateReducer = createReducer(
       fiddleData: __spreadValues({}, state.fiddleData),
       runtimeLayoutData: __spreadValues({}, state.runtimeLayoutData),
       fiddlesHistoryList: __spreadValues({}, state.fiddlesHistoryList),
-      loading: false,
+      apiLoading: false,
       ressourcesLoading: false,
       fiddlesHistoryLoading: false,
       iframeLoading: state.iframeLoading
@@ -104028,7 +104053,7 @@ var fiddleStateReducer = createReducer(
       fiddleData: __spreadValues({}, state.fiddleData),
       runtimeLayoutData: __spreadValues(__spreadValues({}, state.runtimeLayoutData), actionProps),
       fiddlesHistoryList: __spreadValues({}, state.fiddlesHistoryList),
-      loading: state.loading,
+      apiLoading: state.apiLoading,
       ressourcesLoading: state.ressourcesLoading,
       fiddlesHistoryLoading: state.fiddlesHistoryLoading,
       iframeLoading: state.iframeLoading
@@ -104039,7 +104064,7 @@ var fiddleStateReducer = createReducer(
       fiddleData: __spreadValues({}, state.fiddleData),
       runtimeLayoutData: __spreadValues({}, state.runtimeLayoutData),
       fiddlesHistoryList: __spreadValues({}, state.fiddlesHistoryList),
-      loading: state.loading,
+      apiLoading: state.apiLoading,
       ressourcesLoading: state.ressourcesLoading,
       fiddlesHistoryLoading: true,
       iframeLoading: state.iframeLoading
@@ -104047,16 +104072,18 @@ var fiddleStateReducer = createReducer(
   }),
   on(updateFiddlesHistoryListAction, (state, actionProps) => {
     let newFiddlesHistoryList = {
-      data: actionProps.data,
+      data: actionProps.data || state.fiddlesHistoryList.data,
       page: actionProps.page || state.fiddlesHistoryList.page,
       totalPages: actionProps.totalPages || state.fiddlesHistoryList.totalPages,
-      total: actionProps.total || state.fiddlesHistoryList.total
+      total: actionProps.total || state.fiddlesHistoryList.total,
+      fireBaseFirstVisible: actionProps.fireBaseFirstVisible || state.fiddlesHistoryList.fireBaseFirstVisible,
+      fireBaseLastVisible: actionProps.fireBaseLastVisible || state.fiddlesHistoryList.fireBaseLastVisible
     };
     return {
       fiddleData: __spreadValues({}, state.fiddleData),
       runtimeLayoutData: __spreadValues({}, state.runtimeLayoutData),
       fiddlesHistoryList: newFiddlesHistoryList,
-      loading: state.loading,
+      apiLoading: state.apiLoading,
       ressourcesLoading: state.ressourcesLoading,
       fiddlesHistoryLoading: false,
       iframeLoading: state.iframeLoading
@@ -104067,13 +104094,15 @@ var fiddleStateReducer = createReducer(
       data: state.fiddlesHistoryList.data,
       page: actionProps.page,
       totalPages: state.fiddlesHistoryList.totalPages,
-      total: state.fiddlesHistoryList.total
+      total: state.fiddlesHistoryList.total,
+      fireBaseFirstVisible: state.fiddlesHistoryList.fireBaseFirstVisible,
+      fireBaseLastVisible: state.fiddlesHistoryList.fireBaseLastVisible
     };
     return {
       fiddleData: __spreadValues({}, state.fiddleData),
       runtimeLayoutData: __spreadValues({}, state.runtimeLayoutData),
       fiddlesHistoryList: newFiddlesHistoryList,
-      loading: state.loading,
+      apiLoading: state.apiLoading,
       ressourcesLoading: state.ressourcesLoading,
       fiddlesHistoryLoading: state.fiddlesHistoryLoading,
       iframeLoading: state.iframeLoading
@@ -104086,7 +104115,7 @@ var fiddleStateReducer = createReducer(
       fiddleData: __spreadValues({}, state.fiddleData),
       runtimeLayoutData: __spreadProps(__spreadValues({}, state.runtimeLayoutData), { fiddleTheme: theme }),
       fiddlesHistoryList: __spreadValues({}, state.fiddlesHistoryList),
-      loading: state.loading,
+      apiLoading: state.apiLoading,
       ressourcesLoading: state.ressourcesLoading,
       fiddlesHistoryLoading: state.fiddlesHistoryLoading,
       iframeLoading: state.iframeLoading
@@ -104097,7 +104126,7 @@ var fiddleStateReducer = createReducer(
       fiddleData: __spreadValues({}, state.fiddleData),
       runtimeLayoutData: __spreadValues(__spreadValues({}, state.runtimeLayoutData), actionProps),
       fiddlesHistoryList: __spreadValues({}, state.fiddlesHistoryList),
-      loading: actionProps.loading,
+      apiLoading: actionProps.loading,
       ressourcesLoading: state.ressourcesLoading,
       fiddlesHistoryLoading: state.fiddlesHistoryLoading,
       iframeLoading: state.iframeLoading
@@ -104108,7 +104137,7 @@ var fiddleStateReducer = createReducer(
       fiddleData: __spreadValues({}, state.fiddleData),
       runtimeLayoutData: __spreadValues(__spreadValues({}, state.runtimeLayoutData), actionProps),
       fiddlesHistoryList: __spreadValues({}, state.fiddlesHistoryList),
-      loading: state.loading,
+      apiLoading: state.apiLoading,
       ressourcesLoading: actionProps.loading,
       fiddlesHistoryLoading: state.fiddlesHistoryLoading,
       iframeLoading: state.iframeLoading
@@ -104119,8 +104148,8 @@ var fiddleStateReducer = createReducer(
       fiddleData: __spreadValues({}, state.fiddleData),
       runtimeLayoutData: __spreadValues(__spreadValues({}, state.runtimeLayoutData), actionProps),
       fiddlesHistoryList: __spreadValues({}, state.fiddlesHistoryList),
-      loading: state.loading,
-      ressourcesLoading: state.loading,
+      apiLoading: state.apiLoading,
+      ressourcesLoading: state.apiLoading,
       fiddlesHistoryLoading: actionProps.loading,
       iframeLoading: state.iframeLoading
     };
@@ -104130,9 +104159,9 @@ var fiddleStateReducer = createReducer(
       fiddleData: __spreadValues({}, state.fiddleData),
       runtimeLayoutData: __spreadValues({}, state.runtimeLayoutData),
       fiddlesHistoryList: __spreadValues({}, state.fiddlesHistoryList),
-      loading: state.loading,
-      ressourcesLoading: state.loading,
-      fiddlesHistoryLoading: state.loading,
+      apiLoading: state.apiLoading,
+      ressourcesLoading: state.apiLoading,
+      fiddlesHistoryLoading: state.apiLoading,
       iframeLoading: actionProps.loading
     };
   })
@@ -104700,9 +104729,9 @@ var FiddleEffects = class _FiddleEffects {
   }, { dispatch: false });
   requestFiddlesHistoryListFromApi$ = createEffect(() => {
     return this.actions$.pipe(ofType(requestFiddlesHistoryListFromApiAction), exhaustMap((action) => {
-      return this.mainService.getFiddlesList().pipe(map((res) => {
+      return this.mainService.getFiddlesList(action.pageParam).pipe(map((res) => {
         if (res.message == "ok") {
-          return updateFiddlesHistoryListAction({ data: res.result, page: res.page?.page || void 0, totalPages: res.page?.totalPages || void 0 });
+          return updateFiddlesHistoryListAction({ data: res.result });
         } else {
           return requestFiddleApiErrorAction({ message: res.message });
         }
