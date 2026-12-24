@@ -101948,11 +101948,11 @@ var MainComponent = class _MainComponent {
       });
     } else {
       let mainContainerSize = this.fiddleData().mainContainerSize;
-      let minCodesPartSize = 25;
-      let arr = [minCodesPartSize, minCodesPartSize, minCodesPartSize];
+      let minCodePartSize = [1, 3].includes(this.fiddleData().layout) ? 24 : 25;
+      let arr = [minCodePartSize, minCodePartSize, minCodePartSize];
       let gutterSize = 5;
-      arr[this.codePartHalfStretchFirstIndex] = mainContainerSize / 2 - gutterSize - minCodesPartSize / 2;
-      arr[newIndex] = mainContainerSize / 2 - gutterSize - minCodesPartSize / 2;
+      arr[this.codePartHalfStretchFirstIndex] = mainContainerSize / 2 - gutterSize - minCodePartSize / 2;
+      arr[newIndex] = mainContainerSize / 2 - gutterSize - minCodePartSize / 2;
       this.store.dispatch(updateFiddleDataAction({
         htmlPartSize: arr[0],
         cssPartSize: arr[1],
@@ -101983,7 +101983,7 @@ var MainComponent = class _MainComponent {
   stretchCodePart(codePartTypeParam, indexParam) {
     if (this.IsAfterViewInitReached) {
       let mainContainerEl = this.mainContainer.nativeElement;
-      let mainContainerSize = this.fiddleData().layout == 1 || this.fiddleData().layout == 3 ? mainContainerEl.offsetHeight : mainContainerEl.offsetWidth;
+      let mainContainerSize = [1, 3].includes(this.fiddleData().layout) ? mainContainerEl.offsetHeight : mainContainerEl.offsetWidth;
       let sizes = [];
       let codesPartStretchData = this.runtimeLayoutData().codesPartStretchData;
       if (codesPartStretchData.codePartStretch?.state && indexParam === codesPartStretchData.codePartStretch.index) {
@@ -102023,21 +102023,23 @@ var MainComponent = class _MainComponent {
         let cssPartSize = this.fiddleData().cssPartSize;
         let jsPartSize = this.fiddleData().jsPartSize;
         let totalSize = this.fiddleData().mainContainerSize;
+        let minCodePartSize = [1, 3].includes(this.fiddleData().layout) ? 24 : 25;
+        let gutterSize = 5;
         switch (codePartTypeParam) {
           case "html":
-            htmlPartSize = totalSize - 50;
-            cssPartSize = 25;
-            jsPartSize = 25;
+            htmlPartSize = totalSize - minCodePartSize * 2 - gutterSize * 2;
+            cssPartSize = minCodePartSize;
+            jsPartSize = minCodePartSize;
             break;
           case "css":
-            htmlPartSize = 25;
-            cssPartSize = totalSize - 50;
-            jsPartSize = 25;
+            htmlPartSize = minCodePartSize;
+            cssPartSize = totalSize - minCodePartSize * 2 - gutterSize * 2;
+            jsPartSize = minCodePartSize;
             break;
           case "js":
-            htmlPartSize = 25;
-            cssPartSize = 25;
-            jsPartSize = totalSize - 50;
+            htmlPartSize = minCodePartSize;
+            cssPartSize = minCodePartSize;
+            jsPartSize = totalSize - minCodePartSize * 2 - gutterSize * 2;
             break;
         }
         this.store.dispatch(updateFiddleDataAction({
@@ -102511,100 +102513,92 @@ var MainComponent = class _MainComponent {
       } else if (this.runtimeLayoutData().guttersData.isGutter1_dragging) {
         this.ref.nativeElement.classList.add("no-selection");
         let eventClientXOrY = this.getPointerCoordinate(event, 1);
+        let newHtmlPartSize;
+        let newCssPartSize;
+        let newJsPartSize;
         if (this.fiddleData().layout == 1 || this.fiddleData().layout == 3) {
-          let newHtmlPartSize;
-          let newCssSize;
-          let newJsSize;
-          if (eventClientXOrY > codesPartArea.getBoundingClientRect().bottom - 50 - 5) {
-            newHtmlPartSize = codesPartArea.getBoundingClientRect().height - 50 - 5;
-          } else if (eventClientXOrY < codesPartArea.getBoundingClientRect().top + 25) {
-            newHtmlPartSize = 25;
+          if (eventClientXOrY > codesPartArea.getBoundingClientRect().bottom - 48 - 5) {
+            newHtmlPartSize = codesPartArea.getBoundingClientRect().height - 48 - 5;
+          } else if (eventClientXOrY < codesPartArea.getBoundingClientRect().top + 24) {
+            newHtmlPartSize = 24;
           } else {
             newHtmlPartSize = eventClientXOrY - codesPartArea.getBoundingClientRect().top;
           }
           let sizeDiff = newHtmlPartSize - this.fiddleData().htmlPartSize;
-          if (newHtmlPartSize < 25) {
-            newHtmlPartSize = 25;
-          }
-          newCssSize = this.fiddleData().cssPartSize - sizeDiff;
-          if (newCssSize < 25) {
-            newCssSize = 25;
-            newJsSize = this.fiddleData().jsPartSize - sizeDiff;
-            if (newJsSize < 25) {
-              newJsSize = 25;
+          newCssPartSize = this.fiddleData().cssPartSize - sizeDiff;
+          if (newCssPartSize < 24) {
+            newCssPartSize = 24;
+            newJsPartSize = codesPartArea.offsetHeight - newHtmlPartSize - newCssPartSize - 5 - 5;
+            if (newJsPartSize < 24) {
+              newJsPartSize = 24;
             }
             this.store.dispatch(updateFiddleDataAction({
-              jsPartSize: newJsSize
+              jsPartSize: newJsPartSize
             }));
           }
           this.store.dispatch(updateFiddleDataAction({
-            cssPartSize: newCssSize
+            cssPartSize: newCssPartSize
           }));
           this.store.dispatch(updateFiddleDataAction({
             htmlPartSize: newHtmlPartSize
           }));
         } else if (this.fiddleData().layout == 2 || this.fiddleData().layout == 4) {
-          let newHtmlPartSize;
+          let newHtmlPartSize2;
           if (eventClientXOrY > codesPartArea.getBoundingClientRect().right - 50 - 10) {
-            newHtmlPartSize = codesPartArea.getBoundingClientRect().width - 50 - 10;
+            newHtmlPartSize2 = codesPartArea.getBoundingClientRect().width - 50 - 10;
           } else if (eventClientXOrY < codesPartArea.getBoundingClientRect().left + 25) {
-            newHtmlPartSize = 25;
+            newHtmlPartSize2 = 25;
           } else {
-            newHtmlPartSize = eventClientXOrY - codesPartArea.getBoundingClientRect().left;
+            newHtmlPartSize2 = eventClientXOrY - codesPartArea.getBoundingClientRect().left;
           }
-          let sizeDiff = newHtmlPartSize - this.fiddleData().htmlPartSize;
-          if (newHtmlPartSize < 25) {
-            newHtmlPartSize = 25;
-          }
-          let newCssSize = this.fiddleData().cssPartSize - sizeDiff;
-          if (newCssSize < 25) {
-            newCssSize = 25;
-            let newJsSize = this.fiddleData().jsPartSize - sizeDiff;
-            if (newJsSize < 25) {
-              newJsSize = 25;
+          let sizeDiff = newHtmlPartSize2 - this.fiddleData().htmlPartSize;
+          let newCssPartSize2 = this.fiddleData().cssPartSize - sizeDiff;
+          if (newCssPartSize2 < 25) {
+            newCssPartSize2 = 25;
+            let newJsPartSize2 = codesPartArea.offsetWidth - newHtmlPartSize2 - newCssPartSize2 - 5 - 5;
+            if (newJsPartSize2 < 25) {
+              newJsPartSize2 = 25;
             }
             this.store.dispatch(updateFiddleDataAction({
-              jsPartSize: newJsSize
+              jsPartSize: newJsPartSize2
             }));
           }
           this.store.dispatch(updateFiddleDataAction({
-            htmlPartSize: newHtmlPartSize,
-            cssPartSize: newCssSize
+            htmlPartSize: newHtmlPartSize2,
+            cssPartSize: newCssPartSize2
           }));
         }
       } else if (this.runtimeLayoutData().guttersData.isGutter2_dragging) {
         this.ref.nativeElement.classList.add("no-selection");
         let eventClientXOrY = this.getPointerCoordinate(event, 2);
+        let newHtmlPartSize;
+        let newCssPartSize;
+        let newJsPartSize;
         if (this.fiddleData().layout == 1 || this.fiddleData().layout == 3) {
-          let newJsPartSize;
-          if (eventClientXOrY > codesPartArea.getBoundingClientRect().bottom - 25) {
-            newJsPartSize = 25;
-          } else if (eventClientXOrY < codesPartArea.getBoundingClientRect().top + 50 + 5) {
-            newJsPartSize = codesPartArea.getBoundingClientRect().height - 50 - 5;
+          if (eventClientXOrY > codesPartArea.getBoundingClientRect().bottom - 24) {
+            newJsPartSize = 24;
+          } else if (eventClientXOrY < codesPartArea.getBoundingClientRect().top + 48 + 5) {
+            newJsPartSize = codesPartArea.getBoundingClientRect().height - 48 - 5;
           } else {
             newJsPartSize = codesPartArea.getBoundingClientRect().bottom - eventClientXOrY;
           }
           let sizeDiff = newJsPartSize - this.fiddleData().jsPartSize;
-          if (newJsPartSize < 25) {
-            newJsPartSize = 25;
-          }
-          let newCssSize = codesPartArea.getBoundingClientRect().height - (this.fiddleData().htmlPartSize + newJsPartSize);
-          if (newCssSize < 25) {
-            newCssSize = 25;
-            let newHtmlSize = this.fiddleData().htmlPartSize - sizeDiff;
-            if (newHtmlSize < 25) {
-              newHtmlSize = 25;
+          newCssPartSize = this.fiddleData().cssPartSize - sizeDiff;
+          if (newCssPartSize < 24) {
+            newCssPartSize = 24;
+            let newHtmlPartSize2 = codesPartArea.offsetHeight - newJsPartSize - newCssPartSize - 5 - 5;
+            if (newHtmlPartSize2 < 24) {
+              newHtmlPartSize2 = 24;
             }
             this.store.dispatch(updateFiddleDataAction({
-              htmlPartSize: newHtmlSize
+              htmlPartSize: newHtmlPartSize2
             }));
           }
           this.store.dispatch(updateFiddleDataAction({
-            cssPartSize: newCssSize,
+            cssPartSize: newCssPartSize,
             jsPartSize: newJsPartSize
           }));
         } else if (this.fiddleData().layout == 2 || this.fiddleData().layout == 4) {
-          let newJsPartSize;
           if (eventClientXOrY > codesPartArea.getBoundingClientRect().right - 25) {
             newJsPartSize = 25;
           } else if (eventClientXOrY < codesPartArea.getBoundingClientRect().left + 50 + 5) {
@@ -102613,22 +102607,19 @@ var MainComponent = class _MainComponent {
             newJsPartSize = codesPartArea.getBoundingClientRect().right - eventClientXOrY;
           }
           let sizeDiff = newJsPartSize - this.fiddleData().jsPartSize;
-          if (newJsPartSize < 25) {
-            newJsPartSize = 25;
-          }
-          let newCssSize = this.fiddleData().cssPartSize - sizeDiff;
-          if (newCssSize < 25) {
-            newCssSize = 25;
-            let newHtmlSize = this.fiddleData().htmlPartSize - sizeDiff;
-            if (newHtmlSize < 25) {
-              newHtmlSize = 25;
+          let newCssPartSize2 = this.fiddleData().cssPartSize - sizeDiff;
+          if (newCssPartSize2 < 25) {
+            newCssPartSize2 = 25;
+            newHtmlPartSize = codesPartArea.offsetWidth - newJsPartSize - newCssPartSize2 - 5 - 5;
+            if (newHtmlPartSize < 25) {
+              newHtmlPartSize = 25;
             }
             this.store.dispatch(updateFiddleDataAction({
-              htmlPartSize: newHtmlSize
+              htmlPartSize: newHtmlPartSize
             }));
           }
           this.store.dispatch(updateFiddleDataAction({
-            cssPartSize: newCssSize,
+            cssPartSize: newCssPartSize2,
             jsPartSize: newJsPartSize
           }));
         }
