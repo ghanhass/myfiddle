@@ -6955,7 +6955,7 @@ function createComputed(computation, equal) {
   if (equal !== void 0) {
     node.equal = equal;
   }
-  const computed4 = () => {
+  const computed5 = () => {
     producerUpdateValueVersion(node);
     producerAccessed(node);
     if (node.value === ERRORED) {
@@ -6963,12 +6963,12 @@ function createComputed(computation, equal) {
     }
     return node.value;
   };
-  computed4[SIGNAL] = node;
+  computed5[SIGNAL] = node;
   if (typeof ngDevMode !== "undefined" && ngDevMode) {
-    computed4.toString = () => `[Computed${node.debugName ? " (" + node.debugName + ")" : ""}: ${String(node.value)}]`;
+    computed5.toString = () => `[Computed${node.debugName ? " (" + node.debugName + ")" : ""}: ${String(node.value)}]`;
   }
   runPostProducerCreatedFn(node);
-  return computed4;
+  return computed5;
 }
 var UNSET = /* @__PURE__ */ Symbol("UNSET");
 var COMPUTING = /* @__PURE__ */ Symbol("COMPUTING");
@@ -87339,7 +87339,8 @@ var MainService = class _MainService {
   fiddlesHistoryListPage = this.store.selectSignal(selectFiddlesHistoryListPage);
   fiddlesHistoryFireBaseLastVisible = this.store.selectSignal(selectFiddlesHistoryFireBaseLastVisible);
   fiddlesHistoryFireBaseFirstVisible = this.store.selectSignal(selectFiddlesHistoryFireBaseFirstVisible);
-  fiddlesHistoryList = this.store.selectSignal(selectFiddlesHistoryList);
+  cachedFirebaseFiddlesListDocumentSnapshots = [];
+  firebaseFiddlesHistoryListCachingTime = void 0;
   requestRunCode = new Subject();
   fireStore = inject2(Firestore2);
   fiddlesCollection = collection3(this.fireStore, "fiddles");
@@ -87347,6 +87348,7 @@ var MainService = class _MainService {
   arbitraryHtmlIds = [
     "hassane-ghanmi"
   ];
+  fiddlesHistorySearchTerm = "";
   currentFiddleId = signal("", ...ngDevMode ? [{ debugName: "currentFiddleId" }] : (
     /* istanbul ignore next */
     []
@@ -87362,18 +87364,74 @@ var MainService = class _MainService {
   redirectAfterSaveMode = false;
   scheduledRunFiddle = false;
   isFiddleConsoleThemeSet = false;
-  getFiddlesList(pageParam) {
+  resetFireBaseFiddlesHistoryListCache() {
+    this.firebaseFiddlesHistoryListCachingTime = void 0;
+    this.cachedFirebaseFiddlesListDocumentSnapshots = [];
+  }
+  isFiddlesListHistoryCacheExpired() {
+    if (this.firebaseFiddlesHistoryListCachingTime) {
+      let now = /* @__PURE__ */ new Date();
+      let timeDiffMs = now.getTime() - this.firebaseFiddlesHistoryListCachingTime.getTime();
+      if (timeDiffMs / 1e3 >= 300) {
+        return true;
+      } else {
+        return false;
+      }
+    } else {
+      return true;
+    }
+  }
+  getFiddlesList(pageParam, searchParam) {
     let fireBaseFirstVisible = this.fiddlesHistoryFireBaseFirstVisible();
     let fireBaseLastVisible = this.fiddlesHistoryFireBaseLastVisible();
+    let totalCount = 0;
+    let totalPages = 0;
+    let newFireBaseFirstVisible = null;
+    let newFireBaseLastVisible = null;
     let getAllFromFirebase = () => __async(this, null, function* () {
       try {
         let baseQuery = query2(collection3(this.fireStore, "fiddles"));
-        let countSnapshot = yield getCountFromServer2(baseQuery);
-        let totalCount = countSnapshot.data().count;
-        let totalPages = Math.ceil(totalCount / 10);
-        let paginatedQuery = query2(baseQuery);
-        if (totalCount > 0) {
-          let items = [];
+        let items = [];
+        let filteredSnapshotDocs = [];
+        let paginatedFilteredSnapshotArray = [];
+        let currentPageCount = 10;
+        if (searchParam) {
+          if (this.isFiddlesListHistoryCacheExpired()) {
+            this.firebaseFiddlesHistoryListCachingTime = /* @__PURE__ */ new Date();
+            let paginatedQuery = query2(baseQuery);
+            paginatedQuery = query2(paginatedQuery, orderBy2("createdAt", "desc"));
+            let docsSnapshot = yield getDocs2(paginatedQuery);
+            this.cachedFirebaseFiddlesListDocumentSnapshots = docsSnapshot.docs;
+          }
+          this.cachedFirebaseFiddlesListDocumentSnapshots.forEach((snapshotDoc) => {
+            let data = snapshotDoc.data();
+            if (data["title"].toUpperCase().includes(searchParam.toUpperCase())) {
+              filteredSnapshotDocs.push(snapshotDoc);
+            }
+          });
+          totalCount = filteredSnapshotDocs.length;
+          totalPages = Math.ceil(totalCount / 10);
+          if (filteredSnapshotDocs.length) {
+            for (let ind = 0; ind < totalCount; ind += 10) {
+              let itemsPerPage = filteredSnapshotDocs.slice(ind, ind + currentPageCount);
+              paginatedFilteredSnapshotArray.push(itemsPerPage);
+            }
+            let page = this.fiddlesHistoryListPage();
+            filteredSnapshotDocs = paginatedFilteredSnapshotArray[page - 1];
+            paginatedFilteredSnapshotArray = [];
+            items = filteredSnapshotDocs.map((doc4) => {
+              return __spreadProps(__spreadValues({}, doc4.data()), {
+                id: doc4.id
+              });
+            });
+            newFireBaseFirstVisible = filteredSnapshotDocs.length > 0 ? filteredSnapshotDocs[0] : null;
+            newFireBaseLastVisible = filteredSnapshotDocs.length > 0 ? filteredSnapshotDocs[filteredSnapshotDocs.length - 1] : null;
+          }
+        } else {
+          let countSnapshot = yield getCountFromServer2(baseQuery);
+          let paginatedQuery = query2(baseQuery);
+          totalCount = countSnapshot.data().count;
+          totalPages = Math.ceil(totalCount / 10);
           switch (true) {
             case pageParam == "first":
               paginatedQuery = query2(paginatedQuery, orderBy2("createdAt", "desc"), limit2(10));
@@ -87390,11 +87448,10 @@ var MainService = class _MainService {
               break;
             case pageParam == "current":
               paginatedQuery = query2(paginatedQuery, orderBy2("createdAt", "desc"), limit2(10));
-              if (fireBaseFirstVisible) {
-                paginatedQuery = query2(paginatedQuery, startAt2(fireBaseFirstVisible));
-              }
-              if (fireBaseLastVisible) {
-                paginatedQuery = query2(paginatedQuery, endAt2(fireBaseLastVisible));
+              if (fireBaseFirstVisible && fireBaseLastVisible) {
+                paginatedQuery = query2(paginatedQuery, startAt2(fireBaseFirstVisible), endAt2(fireBaseLastVisible));
+              } else {
+                paginatedQuery = query2(paginatedQuery, limit2(10));
               }
               break;
           }
@@ -87404,18 +87461,16 @@ var MainService = class _MainService {
               id: doc4.id
             });
           });
-          let newFireBaseFirstVisible = snapshot.docs.length > 0 ? snapshot.docs[0] : null;
-          let newFireBaseLastVisible = snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
-          this.store.dispatch(updateFiddlesHistoryListAction({
-            fireBaseFirstVisible: newFireBaseFirstVisible,
-            fireBaseLastVisible: newFireBaseLastVisible,
-            total: totalCount,
-            totalPages
-          }));
-          return items;
-        } else {
-          return [];
+          newFireBaseFirstVisible = snapshot.docs.length > 0 ? snapshot.docs[0] : null;
+          newFireBaseLastVisible = snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
         }
+        this.store.dispatch(updateFiddlesHistoryListAction({
+          fireBaseFirstVisible: newFireBaseFirstVisible,
+          fireBaseLastVisible: newFireBaseLastVisible,
+          total: totalCount,
+          totalPages
+        }));
+        return items;
       } catch (error) {
         return void 0;
       }
@@ -87853,6 +87908,7 @@ var IframePartComponent = class _IframePartComponent {
       } else if (event.data.type == "console-hide-escape-hey") {
         this.mainService.isConsoleOn = !this.mainService.isConsoleOn;
         this.cdrRequest.emit();
+        this.iframeElement.nativeElement.blur();
       }
     }
   };
@@ -99818,7 +99874,7 @@ var _c24 = (a0, a1) => ({ "pointer-events": a0, opacity: a1 });
 var _c32 = (a0) => ({ disabled: a0 });
 function FiddlesHistoryComponent_For_20_Template(rf, ctx) {
   if (rf & 1) {
-    const _r2 = \u0275\u0275getCurrentView();
+    const _r1 = \u0275\u0275getCurrentView();
     \u0275\u0275elementStart(0, "tr")(1, "td");
     \u0275\u0275text(2);
     \u0275\u0275elementEnd();
@@ -99826,30 +99882,30 @@ function FiddlesHistoryComponent_For_20_Template(rf, ctx) {
     \u0275\u0275text(4);
     \u0275\u0275pipe(5, "date");
     \u0275\u0275elementEnd();
-    \u0275\u0275elementStart(6, "td")(7, "a", 16);
-    \u0275\u0275listener("click", function FiddlesHistoryComponent_For_20_Template_a_click_7_listener() {
-      const fiddle_r3 = \u0275\u0275restoreView(_r2).$implicit;
-      const ctx_r3 = \u0275\u0275nextContext();
-      return \u0275\u0275resetView(ctx_r3.goToFiddle(fiddle_r3));
+    \u0275\u0275elementStart(6, "td");
+    \u0275\u0275text(7);
+    \u0275\u0275elementEnd();
+    \u0275\u0275elementStart(8, "td")(9, "a", 16);
+    \u0275\u0275listener("click", function FiddlesHistoryComponent_For_20_Template_a_click_9_listener() {
+      const fiddle_r2 = \u0275\u0275restoreView(_r1).$implicit;
+      const ctx_r2 = \u0275\u0275nextContext();
+      return \u0275\u0275resetView(ctx_r2.goToFiddle(fiddle_r2));
     });
-    \u0275\u0275elementStart(8, "span");
-    \u0275\u0275text(9, "Go");
-    \u0275\u0275elementEnd()()();
-    \u0275\u0275elementStart(10, "td");
-    \u0275\u0275text(11);
-    \u0275\u0275elementEnd()();
+    \u0275\u0275elementStart(10, "span");
+    \u0275\u0275text(11, "Go");
+    \u0275\u0275elementEnd()()()();
   }
   if (rf & 2) {
-    const fiddle_r3 = ctx.$implicit;
-    const ctx_r3 = \u0275\u0275nextContext();
+    const fiddle_r2 = ctx.$implicit;
+    const ctx_r2 = \u0275\u0275nextContext();
     \u0275\u0275advance(2);
-    \u0275\u0275textInterpolate(fiddle_r3.title);
+    \u0275\u0275textInterpolate(fiddle_r2.title);
     \u0275\u0275advance(2);
-    \u0275\u0275textInterpolate(\u0275\u0275pipeBind1(5, 4, fiddle_r3.createdAt));
+    \u0275\u0275textInterpolate(\u0275\u0275pipeBind1(5, 4, fiddle_r2.createdAt));
     \u0275\u0275advance(3);
-    \u0275\u0275property("ngClass", \u0275\u0275pureFunction1(6, _c32, ctx_r3.isLoading()));
-    \u0275\u0275advance(4);
-    \u0275\u0275textInterpolate(ctx_r3.getFiddleType(fiddle_r3));
+    \u0275\u0275textInterpolate(ctx_r2.getFiddleType(fiddle_r2));
+    \u0275\u0275advance(2);
+    \u0275\u0275property("ngClass", \u0275\u0275pureFunction1(6, _c32, ctx_r2.isLoading()));
   }
 }
 var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
@@ -99858,49 +99914,45 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
     this.router = router;
     this.store = store2;
     this.fiddlesHistoryList = this.store.selectSignal(selectFiddlesHistoryListData);
-    this.filteredFiddlesHistoryList = computed(() => {
-      let totalElements = this.fiddlesHistoryList().filter((el) => {
-        let arr = new Date(el.createdAt).toDateString().split(" ");
-        arr.splice(0, 1);
-        arr[1] += ",";
-        let str = arr.join(" ");
-        if (this.searchText) {
-          return el.title.toUpperCase().includes(this.searchText().toUpperCase()) || str.toUpperCase().includes(this.searchText().toUpperCase());
-        }
-        return el;
-      });
-      return totalElements;
-    }, ...ngDevMode ? [{ debugName: "filteredFiddlesHistoryList" }] : (
-      /* istanbul ignore next */
-      []
-    ));
     this.isLoading = this.store.selectSignal(selectFiddlesHistoryLoadingStatus);
     this.fiddlesHistoryListPage = this.store.selectSignal(selectFiddlesHistoryListPage);
     this.fiddlesHistoryListTotalPages = this.store.selectSignal(selectFiddlesHistoryListTotalPages);
+    this.searchText.valueChanges.pipe(debounceTime(500), map((val) => val.trim())).subscribe({
+      next: (searchVal) => {
+        this.onSerchTextChange(searchVal);
+      }
+    });
   }
   mainService;
   router;
   store;
   isLoading;
-  searchText = model("", ...ngDevMode ? [{ debugName: "searchText" }] : (
-    /* istanbul ignore next */
-    []
-  ));
+  searchText = new FormControl();
   fiddlesHistoryList;
-  filteredFiddlesHistoryList;
   fiddlesHistoryListPage;
   fiddlesHistoryListTotalPages;
   historyLoader;
   hideModal = output();
+  onSerchTextChange(newValue) {
+    this.mainService.fiddlesHistorySearchTerm = newValue;
+    this.store.dispatch(updateFiddlesHistoryListPageAction({ page: 1 }));
+    this.store.dispatch(requestFiddlesHistoryListFromApiAction({ pageParam: "first", searchTerm: newValue }));
+  }
   goToFiddle(fiddle) {
     let id = fiddle.id;
     if (id) {
+      this.searchText.patchValue("", { emitEvent: false });
+      this.mainService.fiddlesHistorySearchTerm = "";
       this.mainService.scheduledRunFiddle = true;
       if (this.getFiddleType(fiddle) == "fiddle") {
         this.router.navigateByUrl("/playground/fiddle/" + id);
       } else if (this.getFiddleType(fiddle) == "pastebin") {
         this.router.navigateByUrl("/playground/pastebin/" + id);
       }
+      this.store.dispatch(updateFiddlesHistoryListAction({
+        fireBaseFirstVisible: 0,
+        fireBaseLastVisible: 0
+      }));
       this.hideModal.emit(void 0);
     }
   }
@@ -99914,7 +99966,7 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
     this.generateFiddlesList("next");
   }
   generateFiddlesList(pageParam) {
-    this.store.dispatch(requestFiddlesHistoryListFromApiAction({ pageParam }));
+    this.store.dispatch(requestFiddlesHistoryListFromApiAction({ pageParam, searchTerm: this.searchText.value }));
   }
   prevPage() {
     let newPage = this.fiddlesHistoryListPage() - 1;
@@ -99951,16 +100003,11 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
       let _t2;
       \u0275\u0275queryRefresh(_t2 = \u0275\u0275loadQuery()) && (ctx.historyLoader = _t2.first);
     }
-  }, inputs: { searchText: [1, "searchText"] }, outputs: { searchText: "searchTextChange", hideModal: "hideModal" }, decls: 36, vars: 26, consts: [["historyLoader", ""], [1, "history-container", 3, "ngClass"], [1, "search-table"], ["type", "text", 1, "form-control", 3, "ngModelChange", "ngModel", "placeholder"], [1, "table-container"], [3, "width", "height", "isLoaderShow"], [1, "table-wrapper"], [3, "ngStyle"], [1, "pagination", 3, "ngStyle"], [1, "prev-page-container"], [1, "btn", "first-page-btn", 3, "click", "disabled", "title"], ["aria-hidden", "true", 1, "fa", "fa-chevron-left"], [1, "btn", 3, "click", "disabled", "title"], [1, "next-page-container"], ["aria-hidden", "true", 1, "fa", "fa-chevron-right"], [1, "btn", "last-page-btn", 3, "click", "disabled", "title"], [1, "fiddle-link", "btn", 3, "click", "ngClass"]], template: function FiddlesHistoryComponent_Template(rf, ctx) {
+  }, outputs: { hideModal: "hideModal" }, decls: 36, vars: 27, consts: [["historyLoader", ""], [1, "history-container", 3, "ngClass"], [1, "search-table"], ["type", "text", 1, "form-control", 3, "formControl", "placeholder", "readOnly"], [1, "table-container"], [3, "width", "height", "isLoaderShow"], [1, "table-wrapper"], [3, "ngStyle"], [1, "pagination", 3, "ngStyle"], [1, "prev-page-container"], [1, "btn", "first-page-btn", 3, "click", "disabled", "title"], ["aria-hidden", "true", 1, "fa", "fa-chevron-left"], [1, "btn", 3, "click", "disabled", "title"], [1, "next-page-container"], ["aria-hidden", "true", 1, "fa", "fa-chevron-right"], [1, "btn", "last-page-btn", 3, "click", "disabled", "title"], [1, "fiddle-link", "btn", 3, "click", "ngClass"]], template: function FiddlesHistoryComponent_Template(rf, ctx) {
     if (rf & 1) {
-      const _r1 = \u0275\u0275getCurrentView();
-      \u0275\u0275elementStart(0, "div", 1)(1, "div", 2)(2, "input", 3);
-      \u0275\u0275twoWayListener("ngModelChange", function FiddlesHistoryComponent_Template_input_ngModelChange_2_listener($event) {
-        \u0275\u0275restoreView(_r1);
-        \u0275\u0275twoWayBindingSet(ctx.searchText, $event) || (ctx.searchText = $event);
-        return \u0275\u0275resetView($event);
-      });
-      \u0275\u0275elementEnd()();
+      \u0275\u0275elementStart(0, "div", 1)(1, "div", 2);
+      \u0275\u0275element(2, "input", 3);
+      \u0275\u0275elementEnd();
       \u0275\u0275elementStart(3, "div", 4);
       \u0275\u0275element(4, "app-loader", 5, 0);
       \u0275\u0275elementStart(6, "div", 6)(7, "table", 7)(8, "thead")(9, "tr")(10, "th");
@@ -99970,10 +100017,10 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
       \u0275\u0275text(13, "Date");
       \u0275\u0275elementEnd();
       \u0275\u0275elementStart(14, "th");
-      \u0275\u0275text(15, "Go to fiddle");
+      \u0275\u0275text(15, "Type");
       \u0275\u0275elementEnd();
       \u0275\u0275elementStart(16, "th");
-      \u0275\u0275text(17, "Type");
+      \u0275\u0275text(17, "Go to fiddle");
       \u0275\u0275elementEnd()()();
       \u0275\u0275elementStart(18, "tbody");
       \u0275\u0275repeaterCreate(19, FiddlesHistoryComponent_For_20_Template, 12, 8, "tr", null, \u0275\u0275repeaterTrackByIndex);
@@ -100007,18 +100054,17 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
       \u0275\u0275elementEnd()()()();
     }
     if (rf & 2) {
-      \u0275\u0275property("ngClass", \u0275\u0275pureFunction1(18, _c14, ctx.isLoading()));
+      \u0275\u0275property("ngClass", \u0275\u0275pureFunction1(19, _c14, ctx.isLoading()));
       \u0275\u0275advance(2);
-      \u0275\u0275twoWayProperty("ngModel", ctx.searchText);
-      \u0275\u0275property("placeholder", "Filter");
+      \u0275\u0275property("formControl", ctx.searchText)("placeholder", "Filter")("readOnly", ctx.isLoading());
       \u0275\u0275advance(2);
       \u0275\u0275property("width", "100px")("height", "100px")("isLoaderShow", ctx.isLoading());
       \u0275\u0275advance(3);
-      \u0275\u0275property("ngStyle", \u0275\u0275pureFunction2(20, _c24, !ctx.isLoading() ? "all" : "none", !ctx.isLoading() ? 1 : 0.3));
+      \u0275\u0275property("ngStyle", \u0275\u0275pureFunction2(21, _c24, !ctx.isLoading() ? "all" : "none", !ctx.isLoading() ? 1 : 0.3));
       \u0275\u0275advance(12);
-      \u0275\u0275repeater(ctx.filteredFiddlesHistoryList());
+      \u0275\u0275repeater(ctx.fiddlesHistoryList());
       \u0275\u0275advance(2);
-      \u0275\u0275property("ngStyle", \u0275\u0275pureFunction2(23, _c24, !ctx.isLoading() ? "all" : "none", !ctx.isLoading() ? 1 : 0.3));
+      \u0275\u0275property("ngStyle", \u0275\u0275pureFunction2(24, _c24, !ctx.isLoading() ? "all" : "none", !ctx.isLoading() ? 1 : 0.3));
       \u0275\u0275advance(2);
       \u0275\u0275property("disabled", ctx.fiddlesHistoryListPage() == 1)("title", "Go to first page");
       \u0275\u0275advance(3);
@@ -100030,14 +100076,14 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
       \u0275\u0275advance(2);
       \u0275\u0275property("disabled", ctx.fiddlesHistoryListPage() == ctx.fiddlesHistoryListTotalPages())("title", "Go to last page");
     }
-  }, dependencies: [LoaderComponent, FormsModule, DefaultValueAccessor, NgControlStatus, NgModel, CommonModule, NgClass, NgStyle, RouterModule, DatePipe], styles: ['table[_ngcontent-%COMP%]{border-collapse:collapse;position:relative}table[_ngcontent-%COMP%]   td[_ngcontent-%COMP%], table[_ngcontent-%COMP%]   th[_ngcontent-%COMP%]{text-align:center;width:33.3%;padding:5px}table[_ngcontent-%COMP%]   tr[_ngcontent-%COMP%]:hover   td[_ngcontent-%COMP%]{background-color:#afafaf29}.table-container[_ngcontent-%COMP%]{overflow:hidden;border-radius:5px;box-sizing:border-box;height:calc(100% - 70px);width:100%}.table-wrapper[_ngcontent-%COMP%]{height:100%;width:100%;overflow:auto;position:relative}.search-table[_ngcontent-%COMP%]{height:35px;text-align:center}.pagination[_ngcontent-%COMP%]{height:35px;display:flex;justify-content:space-between;align-items:center}.history-container[_ngcontent-%COMP%]{display:flex;flex-direction:column;position:relative;padding-top:3px;height:calc(100% - 3px);overflow:hidden}thead[_ngcontent-%COMP%]{position:sticky;top:1px}.pagination[_ngcontent-%COMP%]   button[_ngcontent-%COMP%]{padding:6px 10px;-webkit-user-select:none;user-select:none}.search-table[_ngcontent-%COMP%]   input[_ngcontent-%COMP%]{padding:0 2px;height:calc(100% - 4px);width:236px;border-width:1px}.fiddle-link[_ngcontent-%COMP%]{display:inline-flex;align-items:center;justify-content:center}.history-container[_ngcontent-%COMP%]   .search-table[_ngcontent-%COMP%]   input[_ngcontent-%COMP%]:focus-visible{outline:none}.history-wrapper[_ngcontent-%COMP%]   table[_ngcontent-%COMP%]   td[_ngcontent-%COMP%]{border-bottom:none}app-loader[_ngcontent-%COMP%]{display:block;position:absolute;z-index:9;top:50%;left:50%;transform:translate(-50%,-50%)}.history-container.loading[_ngcontent-%COMP%]:after{content:"";display:block;width:calc(100% + 8px);height:100%;top:1px;position:absolute;left:0;background:#ffffff0a;pointer-events:none;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}.prev-page-container[_ngcontent-%COMP%], .next-page-container[_ngcontent-%COMP%]{display:flex;gap:5px}.prev-page-container[_ngcontent-%COMP%]   .first-page-btn[_ngcontent-%COMP%]   i[_ngcontent-%COMP%]:last-child, .next-page-container[_ngcontent-%COMP%]   .last-page-btn[_ngcontent-%COMP%]   i[_ngcontent-%COMP%]:last-child{margin-left:-4px}table[_ngcontent-%COMP%]   [_ngcontent-%COMP%]:where(td,th):first-child{border-left:none}table[_ngcontent-%COMP%]   thead[_ngcontent-%COMP%]   th[_ngcontent-%COMP%]{border-top:none}table[_ngcontent-%COMP%]   [_ngcontent-%COMP%]:where(td,th):last-child{border-right:none}'] });
+  }, dependencies: [LoaderComponent, FormsModule, DefaultValueAccessor, NgControlStatus, CommonModule, NgClass, NgStyle, RouterModule, ReactiveFormsModule, FormControlDirective, DatePipe], styles: ['table[_ngcontent-%COMP%]{border-collapse:collapse;position:relative}table[_ngcontent-%COMP%]   td[_ngcontent-%COMP%], table[_ngcontent-%COMP%]   th[_ngcontent-%COMP%]{text-align:center;width:33.3%;padding:5px}table[_ngcontent-%COMP%]   tr[_ngcontent-%COMP%]:hover   td[_ngcontent-%COMP%]{background-color:#afafaf29}.table-container[_ngcontent-%COMP%]{overflow:hidden;border-radius:5px;box-sizing:border-box;height:calc(100% - 70px);width:100%}.table-wrapper[_ngcontent-%COMP%]{height:100%;width:100%;overflow:auto;position:relative}.search-table[_ngcontent-%COMP%]{height:35px;text-align:center}.pagination[_ngcontent-%COMP%]{height:35px;display:flex;justify-content:space-between;align-items:center}.history-container[_ngcontent-%COMP%]{display:flex;flex-direction:column;position:relative;padding-top:3px;height:calc(100% - 3px);overflow:hidden}thead[_ngcontent-%COMP%]{position:sticky;top:1px}.pagination[_ngcontent-%COMP%]   button[_ngcontent-%COMP%]{padding:6px 10px;-webkit-user-select:none;user-select:none}.search-table[_ngcontent-%COMP%]   input[_ngcontent-%COMP%]{padding:0 2px;height:calc(100% - 4px);width:236px;border-width:1px}.fiddle-link[_ngcontent-%COMP%]{display:inline-flex;align-items:center;justify-content:center;padding:5px}.history-container[_ngcontent-%COMP%]   .search-table[_ngcontent-%COMP%]   input[_ngcontent-%COMP%]:focus-visible{outline:none}.history-wrapper[_ngcontent-%COMP%]   table[_ngcontent-%COMP%]   td[_ngcontent-%COMP%]{border-bottom:none}app-loader[_ngcontent-%COMP%]{display:block;position:absolute;z-index:9;top:50%;left:50%;transform:translate(-50%,-50%)}.history-container.loading[_ngcontent-%COMP%]:after{content:"";display:block;width:calc(100% + 8px);height:100%;top:1px;position:absolute;left:0;background:#ffffff0a;pointer-events:none;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}.prev-page-container[_ngcontent-%COMP%], .next-page-container[_ngcontent-%COMP%]{display:flex;gap:5px}.prev-page-container[_ngcontent-%COMP%]   .first-page-btn[_ngcontent-%COMP%]   i[_ngcontent-%COMP%]:last-child, .next-page-container[_ngcontent-%COMP%]   .last-page-btn[_ngcontent-%COMP%]   i[_ngcontent-%COMP%]:last-child{margin-left:-4px}table[_ngcontent-%COMP%]   [_ngcontent-%COMP%]:where(td,th):first-child{border-left:none}table[_ngcontent-%COMP%]   thead[_ngcontent-%COMP%]   th[_ngcontent-%COMP%]{border-top:none}table[_ngcontent-%COMP%]   [_ngcontent-%COMP%]:where(td,th):last-child{border-right:none}'] });
 };
 (() => {
   (typeof ngDevMode === "undefined" || ngDevMode) && setClassMetadata(FiddlesHistoryComponent, [{
     type: Component,
-    args: [{ standalone: true, selector: "app-fiddles-history", imports: [LoaderComponent, FormsModule, CommonModule, RouterModule, DatePipe], template: `<div class="history-container" [ngClass]="{'loading': isLoading()}">
+    args: [{ standalone: true, selector: "app-fiddles-history", imports: [LoaderComponent, FormsModule, CommonModule, RouterModule, DatePipe, ReactiveFormsModule], template: `<div class="history-container" [ngClass]="{'loading': isLoading()}">
   <div class="search-table">
-    <input type="text" [(ngModel)]="searchText" [placeholder]="'Filter'" class="form-control" />
+    <input type="text" [formControl]="searchText" [placeholder]="'Filter'" class="form-control" [readOnly]="isLoading()" />
   </div>
   <div class="table-container">
     <app-loader #historyLoader [width]="'100px'" [height]="'100px'" [isLoaderShow]="isLoading()"></app-loader>
@@ -100050,21 +100096,21 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
           <tr>
             <th>Title</th>
             <th>Date</th>
-            <th>Go to fiddle</th>
             <th>Type</th>
+            <th>Go to fiddle</th>
           </tr>
         </thead>
 
         <tbody>
-          @for (fiddle of filteredFiddlesHistoryList(); track $index) {
+          @for (fiddle of fiddlesHistoryList(); track $index) {
           <tr>
             <td>{{ fiddle.title }}</td>
             <td>{{ fiddle.createdAt | date }}</td>
+            <td>{{ getFiddleType(fiddle) }}</td>
             <td>
               <a class="fiddle-link btn" (click)="goToFiddle(fiddle)"
                 [ngClass]="{ disabled: isLoading() }"><span>Go</span></a>
             </td>
-            <td>{{ getFiddleType(fiddle) }}</td>
           </tr>
           }
         </tbody>
@@ -100106,14 +100152,14 @@ var FiddlesHistoryComponent = class _FiddlesHistoryComponent {
       </button>
     </div>
   </div>
-</div>`, styles: ['table{border-collapse:collapse;position:relative}table td,table th{text-align:center;width:33.3%;padding:5px}table tr:hover td{background-color:#afafaf29}.table-container{overflow:hidden;border-radius:5px;box-sizing:border-box;height:calc(100% - 70px);width:100%}.table-wrapper{height:100%;width:100%;overflow:auto;position:relative}.search-table{height:35px;text-align:center}.pagination{height:35px;display:flex;justify-content:space-between;align-items:center}.history-container{display:flex;flex-direction:column;position:relative;padding-top:3px;height:calc(100% - 3px);overflow:hidden}thead{position:sticky;top:1px}.pagination button{padding:6px 10px;-webkit-user-select:none;user-select:none}.search-table input{padding:0 2px;height:calc(100% - 4px);width:236px;border-width:1px}.fiddle-link{display:inline-flex;align-items:center;justify-content:center}.history-container .search-table input:focus-visible{outline:none}.history-wrapper table td{border-bottom:none}app-loader{display:block;position:absolute;z-index:9;top:50%;left:50%;transform:translate(-50%,-50%)}.history-container.loading:after{content:"";display:block;width:calc(100% + 8px);height:100%;top:1px;position:absolute;left:0;background:#ffffff0a;pointer-events:none;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}.prev-page-container,.next-page-container{display:flex;gap:5px}.prev-page-container .first-page-btn i:last-child,.next-page-container .last-page-btn i:last-child{margin-left:-4px}table :where(td,th):first-child{border-left:none}table thead th{border-top:none}table :where(td,th):last-child{border-right:none}\n'] }]
-  }], () => [{ type: MainService }, { type: Router }, { type: Store }], { searchText: [{ type: Input, args: [{ isSignal: true, alias: "searchText", required: false }] }, { type: Output, args: ["searchTextChange"] }], historyLoader: [{
+</div>`, styles: ['table{border-collapse:collapse;position:relative}table td,table th{text-align:center;width:33.3%;padding:5px}table tr:hover td{background-color:#afafaf29}.table-container{overflow:hidden;border-radius:5px;box-sizing:border-box;height:calc(100% - 70px);width:100%}.table-wrapper{height:100%;width:100%;overflow:auto;position:relative}.search-table{height:35px;text-align:center}.pagination{height:35px;display:flex;justify-content:space-between;align-items:center}.history-container{display:flex;flex-direction:column;position:relative;padding-top:3px;height:calc(100% - 3px);overflow:hidden}thead{position:sticky;top:1px}.pagination button{padding:6px 10px;-webkit-user-select:none;user-select:none}.search-table input{padding:0 2px;height:calc(100% - 4px);width:236px;border-width:1px}.fiddle-link{display:inline-flex;align-items:center;justify-content:center;padding:5px}.history-container .search-table input:focus-visible{outline:none}.history-wrapper table td{border-bottom:none}app-loader{display:block;position:absolute;z-index:9;top:50%;left:50%;transform:translate(-50%,-50%)}.history-container.loading:after{content:"";display:block;width:calc(100% + 8px);height:100%;top:1px;position:absolute;left:0;background:#ffffff0a;pointer-events:none;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}.prev-page-container,.next-page-container{display:flex;gap:5px}.prev-page-container .first-page-btn i:last-child,.next-page-container .last-page-btn i:last-child{margin-left:-4px}table :where(td,th):first-child{border-left:none}table thead th{border-top:none}table :where(td,th):last-child{border-right:none}\n'] }]
+  }], () => [{ type: MainService }, { type: Router }, { type: Store }], { historyLoader: [{
     type: ViewChild,
     args: ["historyLoader"]
   }], hideModal: [{ type: Output, args: ["hideModal"] }] });
 })();
 (() => {
-  (typeof ngDevMode === "undefined" || ngDevMode) && \u0275setClassDebugInfo(FiddlesHistoryComponent, { className: "FiddlesHistoryComponent", filePath: "src/app/fiddles-history/fiddles-history.component.ts", lineNumber: 30 });
+  (typeof ngDevMode === "undefined" || ngDevMode) && \u0275setClassDebugInfo(FiddlesHistoryComponent, { className: "FiddlesHistoryComponent", filePath: "src/app/fiddles-history/fiddles-history.component.ts", lineNumber: 31 });
 })();
 
 // src/app/pastebin/pastebin.component.ts
@@ -102720,7 +102766,7 @@ var MainComponent = class _MainComponent {
   }
   showHistoryModal() {
     this.modalHistory.show();
-    this.store.dispatch(requestFiddlesHistoryListFromApiAction({ pageParam: "current" }));
+    this.store.dispatch(requestFiddlesHistoryListFromApiAction({ pageParam: "current", searchTerm: this.mainService.fiddlesHistorySearchTerm }));
   }
   getCodePartGutterStyle(type) {
     let obj = {
@@ -104122,8 +104168,8 @@ var fiddleStateReducer = createReducer(
       page: actionProps.page || state.fiddlesHistoryList.page,
       totalPages: actionProps.totalPages || state.fiddlesHistoryList.totalPages,
       total: actionProps.total || state.fiddlesHistoryList.total,
-      fireBaseFirstVisible: actionProps.fireBaseFirstVisible || state.fiddlesHistoryList.fireBaseFirstVisible,
-      fireBaseLastVisible: actionProps.fireBaseLastVisible || state.fiddlesHistoryList.fireBaseLastVisible
+      fireBaseFirstVisible: actionProps.fireBaseFirstVisible !== 0 ? actionProps.fireBaseFirstVisible || state.fiddlesHistoryList.fireBaseFirstVisible : null,
+      fireBaseLastVisible: actionProps.fireBaseLastVisible !== 0 ? actionProps.fireBaseLastVisible || state.fiddlesHistoryList.fireBaseLastVisible : null
     };
     return {
       fiddleData: __spreadValues({}, state.fiddleData),
@@ -104775,7 +104821,7 @@ var FiddleEffects = class _FiddleEffects {
   }, { dispatch: false });
   requestFiddlesHistoryListFromApi$ = createEffect(() => {
     return this.actions$.pipe(ofType(requestFiddlesHistoryListFromApiAction), exhaustMap((action) => {
-      return this.mainService.getFiddlesList(action.pageParam).pipe(map((res) => {
+      return this.mainService.getFiddlesList(action.pageParam, action.searchTerm).pipe(map((res) => {
         if (res.message == "ok") {
           return updateFiddlesHistoryListAction({ data: res.result });
         } else {
@@ -104815,6 +104861,7 @@ var FiddleEffects = class _FiddleEffects {
         this.codeChangeService.resetCodeSinceSave();
         this.mainService.redirectAfterSaveMode = true;
         this.mainService.scheduledRunFiddle = true;
+        this.mainService.resetFireBaseFiddlesHistoryListCache();
         if (res.result[0].appMode == "fiddle") {
           this.router.navigateByUrl("/playground/fiddle/" + res.result[0].id);
         } else if (res.result[0].appMode == "pastebin") {
